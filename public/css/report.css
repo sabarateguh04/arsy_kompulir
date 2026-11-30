@@ -8,7 +8,7 @@
 
 .sheet {
   width: 1040px;
-  background: #e7f3fb;
+  background: #e8eef6;
   color: #16345a;
   font-family: "Segoe UI", "Helvetica Neue", sans-serif;
   font-size: 11px;
@@ -21,14 +21,43 @@
 
 .sheet .banner {
   position: relative;
-  padding: 14px 22px 16px;
-  color: #fff;
+  overflow: hidden;
+  padding: 18px 22px 16px;
+  color: #f3f7ff;
   text-align: center;
-  background:
-    linear-gradient(118deg, transparent 0 38%, rgba(255, 255, 255, 0.16) 42%, transparent 46% 100%),
-    linear-gradient(100deg, transparent 0 58%, rgba(255, 255, 255, 0.1) 63%, transparent 68% 100%),
-    linear-gradient(180deg, #083e92 0%, #0e63c9 58%, #1a7ad8 100%);
-  box-shadow: inset 0 4px 0 #e6be55, inset 0 -3px 0 #e6be55;
+  background: #07182f;
+  border-bottom: 3px solid #2ee6c7;
+}
+
+.sheet .banner-grid,
+.sheet .banner-glow {
+  position: absolute;
+  pointer-events: none;
+}
+
+.sheet .banner-grid {
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(126, 196, 255, 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(126, 196, 255, 0.16) 1px, transparent 1px);
+  background-size: 26px 26px;
+}
+
+.sheet .banner-glow {
+  width: 520px;
+  height: 220px;
+  top: -90px;
+  right: -80px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(46, 230, 199, 0.42) 0%, rgba(46, 230, 199, 0) 68%);
+}
+
+.sheet .brand-row,
+.sheet .banner h1,
+.sheet .ribbon,
+.sheet .banner-sub {
+  position: relative;
+  z-index: 1;
 }
 
 .sheet .brand-row {
@@ -38,10 +67,12 @@
   gap: 12px;
 }
 
-.sheet .crest, .sheet .arsy-mark {
-  width: 52px;
-  height: 52px;
-  flex: 0 0 52px;
+.sheet .crest {
+  width: 58px;
+  height: 68px;
+  object-fit: contain;
+  flex: 0 0 58px;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.28));
 }
 
 .sheet .org { text-align: left; line-height: 1.15; }
@@ -67,6 +98,7 @@
   font-weight: 800;
   letter-spacing: 0.14em;
   line-height: 1;
+  color: #7ef0dc;
 }
 
 .sheet .banner h1 {
@@ -80,10 +112,11 @@
 .sheet .ribbon {
   display: inline-block;
   margin-top: 8px;
-  padding: 5px 22px;
+  padding: 5px 18px;
   border-radius: 999px;
-  background: linear-gradient(180deg, #f6e3a2, #e2b84a 45%, #f3d98a);
-  color: #0c4e9e;
+  background: rgba(8, 32, 58, 0.72);
+  border: 1px solid rgba(46, 230, 199, 0.75);
+  color: #d8fff6;
   font-weight: 800;
   letter-spacing: 0.08em;
   font-size: 12px;
@@ -381,10 +414,10 @@
   align-items: center;
   margin: 8px 0 0;
   padding: 8px 16px;
-  background: linear-gradient(90deg, #083e92, #1569cc);
-  color: #fff;
+  background: #07182f;
+  color: #f3f7ff;
   font-weight: 800;
   letter-spacing: 0.08em;
   font-size: 11px;
-  box-shadow: inset 0 3px 0 #e6be55;
+  border-top: 3px solid #2ee6c7;
 }

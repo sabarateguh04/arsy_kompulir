@@ -343,6 +343,8 @@
 
     return `<article class="sheet">
       <header class="banner">
+        <div class="banner-grid" aria-hidden="true"></div>
+        <div class="banner-glow" aria-hidden="true"></div>
         <div class="brand-row">
           ${crest()}
           <div class="org"><strong>KORLANTAS POLRI</strong><span>Korps Lalu Lintas</span></div>
@@ -410,21 +412,7 @@
   }
 
   function crest() {
-    return `<svg class="crest" viewBox="0 0 72 72" aria-hidden="true">
-      <circle cx="36" cy="36" r="34" fill="#f4e2a8"/>
-      <circle cx="36" cy="36" r="30" fill="#0b3f86"/>
-      <path d="M36 12l16 6v14c0 10-7 17-16 20-9-3-16-10-16-20V18l16-6z" fill="#f7f1df"/>
-      <path d="M24 40h24M28 34h16M30 28h12" stroke="#0b3f86" stroke-width="2" fill="none"/>
-      <circle cx="36" cy="24" r="3" fill="#c8962e"/>
-    </svg>`;
-  }
-
-  function mark() {
-    return `<svg class="arsy-mark" viewBox="0 0 72 72" aria-hidden="true">
-      <circle cx="36" cy="36" r="34" fill="#f4e2a8"/>
-      <circle cx="36" cy="36" r="30" fill="#123f86"/>
-      <text x="36" y="42" text-anchor="middle" font-size="16" font-family="Segoe UI, sans-serif" font-weight="800" fill="#fff">ARSY</text>
-    </svg>`;
+    return `<img class="crest" src="/img/lalu-lintas.png" alt="">`;
   }
 
   function fitTables(sheet) {
@@ -453,6 +441,14 @@
     }
     const model = buildModel(payload, summary, previous);
     const sheet = mount(payload, summary, previous);
+    await Promise.all([...sheet.querySelectorAll('img')].map((img) => (
+      img.complete && img.naturalWidth
+        ? Promise.resolve()
+        : new Promise((resolve, reject) => {
+          img.addEventListener('load', () => resolve(), { once: true });
+          img.addEventListener('error', () => reject(new Error('Logo laporan gagal dimuat.')), { once: true });
+        })
+    )));
     try {
       const canvas = await window.html2canvas(sheet, {
         scale: 2,
