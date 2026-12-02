@@ -2,9 +2,12 @@ const state = {
   payload: null,
   sources: null,
   sourcesDate: '',
+  range: null,
+  periodLabel: '',
   sourceKey: '',
   sourcePage: 1,
   sourceQuery: '',
+  sourceSub: '',
   sourcePageSize: 25,
   sourceSortKey: 'polda',
   sourceSortDir: 'asc',
@@ -17,6 +20,7 @@ const state = {
   sortDir: 'asc',
   page: 1,
   pageSize: 25,
+  today: '',
   charts: { bar: null, status: null },
 };
 
@@ -26,6 +30,17 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
 const els = {
   form: document.getElementById('filters'),
   tanggal: document.getElementById('tanggal'),
+  bulan: document.getElementById('bulan'),
+  semesterWrap: document.getElementById('semester-wrap'),
+  semesterHalf: document.getElementById('semester-half'),
+  semesterYear: document.getElementById('semester-year'),
+  tahun: document.getElementById('tahun'),
+  anchorLabel: document.getElementById('anchor-label'),
+  anchorHint: document.getElementById('anchor-hint'),
+  compareLine: document.getElementById('compare-line'),
+  compareLabel: document.getElementById('compare-label'),
+  compareValue: document.getElementById('compare-value'),
+  compareTrend: document.getElementById('compare-trend'),
   kategori: document.getElementById('kategori'),
   submit: document.getElementById('submit-btn'),
   loadbar: document.getElementById('loadbar'),
@@ -37,7 +52,14 @@ const els = {
   kpiBelum: document.getElementById('kpi-belum'),
   kpiTotalNote: document.getElementById('kpi-total-note'),
   kpiSudahNote: document.getElementById('kpi-sudah-note'),
+  kpiBelumLabel: document.getElementById('kpi-belum-label'),
   kpiBelumNote: document.getElementById('kpi-belum-note'),
+  statusTitle: document.getElementById('status-title'),
+  statusSub: document.getElementById('status-sub'),
+  statusCaption: document.getElementById('status-caption'),
+  legendSudahLabel: document.getElementById('legend-sudah-label'),
+  legendBelumLabel: document.getElementById('legend-belum-label'),
+  catBoard: document.getElementById('cat-board'),
   chartTitle: document.getElementById('chart-title'),
   chartSub: document.getElementById('chart-sub'),
   barBox: document.getElementById('bar-box'),
@@ -73,6 +95,112 @@ if (window.Chart) {
 
 function fmt(value) {
   return numberFormat.format(value || 0);
+}
+
+function currentPeriode() {
+  return document.querySelector('[data-periode][aria-pressed="true"]')?.dataset.periode || 'harian';
+}
+
+function pad2(value) {
+  return String(value).padStart(2, '0');
+}
+
+function isoDate(year, month, day) {
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
+function lastDay(year, month) {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function capToday(iso) {
+  return state.today && iso > state.today ? state.today : iso;
+}
+
+function rawPeriodEnd() {
+  const periode = currentPeriode();
+  if (periode === 'bulanan') {
+    const match = /^(\d{4})-(\d{2})$/.exec(els.bulan.value || '');
+    if (!match) return '';
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    return isoDate(year, month, lastDay(year, month));
+  }
+  if (periode === 'semester') {
+    const year = Number(els.semesterYear.value);
+    return els.semesterHalf.value === '1' ? isoDate(year, 6, 30) : isoDate(year, 12, 31);
+  }
+  if (periode === 'tahunan') return isoDate(Number(els.tahun.value), 12, 31);
+  return els.tanggal.value;
+}
+
+function anchorDate() {
+  const raw = rawPeriodEnd();
+  if (!raw) return '';
+  return currentPeriode() === 'harian' ? raw : capToday(raw);
+}
+
+function fillYearSelects(today) {
+  const year = Number(String(today).slice(0, 4));
+  const options = [];
+  for (let value = year; value >= year - 6; value -= 1) options.push(`<option value="${value}">${value}</option>`);
+  const html = options.join('');
+  els.semesterYear.innerHTML = html;
+  els.tahun.innerHTML = html;
+}
+
+function rememberAnchor(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  if (!match) return;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  els.tanggal.value = iso;
+  els.bulan.value = `${match[1]}-${match[2]}`;
+  if ([...els.semesterYear.options].some((option) => option.value === match[1])) els.semesterYear.value = match[1];
+  if ([...els.tahun.options].some((option) => option.value === match[1])) els.tahun.value = match[1];
+  els.semesterHalf.value = month <= 6 ? '1' : '2';
+}
+
+function syncPeriodControls() {
+  const periode = currentPeriode();
+  els.form.dataset.periode = periode;
+  els.tanggal.hidden = periode !== 'harian';
+  els.bulan.hidden = periode !== 'bulanan';
+  els.semesterWrap.hidden = periode !== 'semester';
+  els.tahun.hidden = periode !== 'tahunan';
+  els.tanggal.required = periode === 'harian';
+  els.bulan.required = periode === 'bulanan';
+  els.anchorLabel.textContent = {
+    harian: 'Tanggal',
+    bulanan: 'Bulan',
+    semester: 'Semester',
+    tahunan: 'Tahun',
+  }[periode];
+  const raw = rawPeriodEnd();
+  const capped = anchorDate();
+  els.anchorHint.textContent = periode === 'harian' || !raw
+    ? ''
+    : (capped < raw ? 'Periode berjalan, dihitung sampai hari ini' : 'Periode utuh');
+}
+
+function isComparing(payload) {
+  const periode = payload?.filters?.periode || 'harian';
+  return periode !== 'harian';
+}
+
+function compareNote(current, previous) {
+  const curr = Number(current) || 0;
+  const prev = Number(previous) || 0;
+  if (!prev && !curr) return '0%';
+  if (!prev) return 'baru';
+  const pct = ((curr - prev) / prev) * 100;
+  const formatted = new Intl.NumberFormat('id-ID', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(Math.abs(pct));
+  if (pct > 0.05) return `▲ ${formatted}%`;
+  if (pct < -0.05) return `▼ ${formatted}%`;
+  return '0%';
 }
 
 function formatDate(iso, month = 'short') {
@@ -142,7 +270,10 @@ async function boot() {
       option.textContent = category;
       els.kategori.append(option);
     }
-    els.tanggal.value = meta.today;
+    state.today = meta.today;
+    fillYearSelects(meta.today);
+    rememberAnchor(meta.today);
+    syncPeriodControls();
     els.mastDate.textContent = formatDate(meta.today, 'long');
     await load({ refresh: false });
   } catch (err) {
@@ -154,9 +285,16 @@ async function boot() {
 async function load({ refresh }) {
   clearError();
   setLoading(true);
+  const tanggal = anchorDate();
+  if (!tanggal) {
+    showError('Pilih periode yang valid.');
+    setLoading(false);
+    return;
+  }
   const params = new URLSearchParams({
-    tanggal: els.tanggal.value,
+    tanggal,
     level: currentLevel(),
+    periode: currentPeriode(),
   });
   if (els.kategori.value) params.set('kategori', els.kategori.value);
   if (refresh) params.set('refresh', '1');
@@ -164,12 +302,14 @@ async function load({ refresh }) {
   try {
     const payload = await readJson(await fetch(`/api/kompulir?${params.toString()}`));
     state.page = 1;
+    if (isComparing(payload)) state.status = 'all';
     state.payload = payload;
-    els.mastDate.textContent = formatDate(payload.filters.tanggal, 'long');
+    state.periodLabel = payload.filters.label || formatDate(payload.filters.tanggal, 'long');
+    els.mastDate.textContent = state.periodLabel;
     renderSummary(payload);
     renderCharts(payload);
     renderTable();
-    loadSources(payload.filters.tanggal);
+    loadSources(payload.filters.mulai || payload.filters.tanggal, payload.filters.sampai || payload.filters.tanggal);
   } catch (err) {
     showError(err.message || 'Gagal mengambil data kompulir.');
   } finally {
@@ -184,10 +324,10 @@ function sourceDetailCacheKey(tanggal, level, key) {
   return `${tanggal}|${level}|${key}`;
 }
 
-async function loadSources(tanggal) {
-  if (!tanggal || !els.sourceDetail) return;
-  const level = currentLevel();
-  if (state.sources && state.sourcesDate === tanggal) {
+async function loadSources(mulai, sampai) {
+  if (!mulai || !els.sourceDetail) return;
+  const rangeKey = `${mulai}|${sampai || mulai}`;
+  if (state.sources && state.sourcesDate === rangeKey) {
     renderSourceTabs();
     loadSourceDetail(state.sourceKey);
     return;
@@ -198,12 +338,17 @@ async function loadSources(tanggal) {
   els.sourceDetail.innerHTML = '<p class="empty">Mengambil ringkasan jumlah.</p>';
   els.sourceExport.disabled = true;
   try {
-    const data = await readJson(await fetch(`/api/kompulir/sumber?${new URLSearchParams({ tanggal })}`));
+    const data = await readJson(await fetch(`/api/kompulir/sumber?${new URLSearchParams({
+      mulai,
+      sampai: sampai || mulai,
+    })}`));
     if (requestId !== sourceRequest) return;
     state.sources = data;
-    state.sourcesDate = tanggal;
+    state.sourcesDate = rangeKey;
+    state.range = { mulai, sampai: sampai || mulai };
     state.sourceDetails = new Map();
     state.sourceDetail = null;
+    state.sourceSub = '';
     const current = (data.categories || []).find((item) => item.key === state.sourceKey);
     if (!current) {
       const first = (data.categories || []).find((item) => item.jumlah) || data.categories?.[0];
@@ -238,8 +383,10 @@ async function loadSourceDetail(key) {
   els.sourceDetail.innerHTML = '<p class="empty">Memuat baris kategori…</p>';
   els.sourceExport.disabled = true;
   try {
+    const range = state.range || {};
     const data = await readJson(await fetch(`/api/kompulir/sumber/detail?${new URLSearchParams({
-      tanggal: state.sourcesDate,
+      mulai: range.mulai,
+      sampai: range.sampai,
       level,
       kategori: key,
     })}`));
@@ -267,7 +414,7 @@ function renderSourceTabs() {
   const filled = categories.filter((item) => item.jumlah);
   const empty = categories.filter((item) => !item.jumlah);
   els.sourceNote.innerHTML = [
-    formatDate(state.sources?.tanggal, 'long'),
+    state.periodLabel || formatDate(state.sources?.tanggal, 'long'),
     `${fmt(categories.length)} kategori`,
     `level ${currentLevel()}`,
   ].map((item) => `<span>${esc(item)}</span>`).join('');
@@ -293,7 +440,10 @@ function renderSourceDetail(selected) {
     els.sourceExport.disabled = true;
     return;
   }
-  const filtered = sourceSortedRows(selected, sourceFilteredRows(selected));
+  const searched = sourceFilteredRows(selected);
+  const narrowed = sourceSubFilter(selected, searched);
+  const filtered = sourceSortedRows(selected, narrowed);
+  const subBoard = sourceSubBoard(selected, searched);
   const pageSize = state.sourcePageSize;
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   if (state.sourcePage > pages) state.sourcePage = pages;
@@ -342,6 +492,7 @@ function renderSourceDetail(selected) {
       <h3>${esc(selected.label)}</h3>
       <span>${levelNote} · ${countLabel}</span>
     </header>
+    ${subBoard}
     <div class="table-wrap source-scroll">
       <table>
         <thead><tr>${head}</tr></thead>
@@ -357,16 +508,20 @@ function renderSourceDetail(selected) {
 function exportSourceCsv() {
   const selected = state.sourceDetail;
   if (!selected || selected.key !== state.sourceKey) return;
-  const rows = sourceSortedRows(selected, sourceFilteredRows(selected));
+  const rows = sourceSortedRows(selected, sourceSubFilter(selected, sourceFilteredRows(selected)));
   if (!rows.length) return;
   const header = selected.columns.map((col) => csvCell(col.label)).join(';');
   const body = rows.map((row) => selected.columns.map((col) => csvCell(sourceCellText(col, row[col.key]))).join(';')).join('\r\n');
+  const subSummary = violationSubLines(selected, rows);
   const totals = sourceColumnTotals(selected.columns, rows);
   const labelIndex = selected.columns.findIndex((col) => !col.numeric);
   const totalRow = selected.columns.map((col, index) => csvCell(
     col.numeric ? fmt(totals.get(col.key)) : (index === labelIndex ? 'Subtotal' : '')
   )).join(';');
-  const blob = new Blob([`\uFEFF${header}\r\n${body}\r\n${totalRow}`], { type: 'text/csv;charset=utf-8' });
+  const summaryBlock = subSummary.length
+    ? `\r\n\r\n${['Kategori', 'Sub kategori', 'Jumlah'].map(csvCell).join(';')}\r\n${subSummary}`
+    : '';
+  const blob = new Blob([`\uFEFF${header}\r\n${body}\r\n${totalRow}${summaryBlock}`], { type: 'text/csv;charset=utf-8' });
   const slug = String(selected.key || 'sumber').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const link = document.createElement('a');
   const url = URL.createObjectURL(blob);
@@ -388,6 +543,65 @@ function sourceColumnTotals(columns, rows) {
 function sourceCellText(column, raw) {
   if (raw == null || raw === '') return '—';
   return column.numeric ? fmt(raw) : String(raw);
+}
+
+function violationGroups(rows) {
+  const groups = new Map();
+  rows.forEach((row) => {
+    const parent = String(row.kategori || '—').trim() || '—';
+    const sub = String(row.sub_kategori || '—').trim() || '—';
+    if (!groups.has(parent)) groups.set(parent, new Map());
+    const bucket = groups.get(parent);
+    bucket.set(sub, (bucket.get(sub) || 0) + (Number(row.jumlah_data) || 0));
+  });
+  return [...groups.entries()].map(([parent, subs]) => {
+    const items = [...subs.entries()]
+      .map(([name, jumlah]) => ({ name, jumlah }))
+      .sort((a, b) => b.jumlah - a.jumlah || a.name.localeCompare(b.name, 'id'));
+    return {
+      parent,
+      items,
+      jumlah: items.reduce((sum, item) => sum + item.jumlah, 0),
+      tilang: items.some((item) => item.name.toUpperCase() === 'TILANG'),
+    };
+  }).sort((a, b) => Number(b.tilang) - Number(a.tilang) || b.jumlah - a.jumlah || a.parent.localeCompare(b.parent, 'id'));
+}
+
+function sourceSubFilter(category, rows) {
+  if (category.key !== 'VIOLATION' || !state.sourceSub) return rows;
+  const splitAt = state.sourceSub.indexOf('\u0001');
+  if (splitAt < 0) return rows;
+  const parent = state.sourceSub.slice(0, splitAt);
+  const sub = state.sourceSub.slice(splitAt + 1);
+  return rows.filter((row) => (
+    (String(row.kategori || '—').trim() || '—') === parent
+    && (String(row.sub_kategori || '—').trim() || '—') === sub
+  ));
+}
+
+function sourceSubBoard(category, rows) {
+  if (category.key !== 'VIOLATION') return '';
+  const groups = violationGroups(rows);
+  if (!groups.length) return '';
+  return `<div class="subcat-board" aria-label="Jumlah per sub kategori">${groups.map((group) => `
+    <section class="subcat-group">
+      <header><b>${esc(group.parent)}</b><span>${fmt(group.jumlah)}</span></header>
+      <div class="subcat-list">${group.items.map((item) => {
+        const key = `${group.parent}\u0001${item.name}`;
+        const pressed = state.sourceSub === key;
+        const report = item.name.toUpperCase() === 'TILANG' ? '<em>laporan</em>' : '';
+        return `<button type="button" data-subparent="${esc(group.parent)}" data-subcat="${esc(item.name)}" aria-pressed="${pressed}">
+          <span>${esc(item.name)}${report}</span><strong>${fmt(item.jumlah)}</strong>
+        </button>`;
+      }).join('')}</div>
+    </section>`).join('')}</div>`;
+}
+
+function violationSubLines(category, rows) {
+  if (category.key !== 'VIOLATION') return '';
+  return violationGroups(rows).flatMap((group) => group.items.map((item) => (
+    [group.parent, item.name, fmt(item.jumlah)].map(csvCell).join(';')
+  ))).join('\r\n');
 }
 
 function sourceFilteredRows(category) {
@@ -417,18 +631,40 @@ function sourceSortedRows(category, rows) {
 function renderSummary(payload) {
   const { summary, filters } = payload;
   const entitas = summary.entitas || 0;
+  const comparing = isComparing(payload);
+  const previous = Number(payload.comparison?.previous) || 0;
+  const trend = compareNote(summary.total_rows, previous);
 
   els.kpiTotal.textContent = fmt(summary.total_rows);
   els.kpiSudah.textContent = fmt(summary.sudah);
+  els.kpiBelumLabel.textContent = 'Belum kompulir';
   els.kpiBelum.textContent = fmt(summary.belum);
-  els.kpiTotalNote.textContent = `SUM(total_rows) · ${fmt(summary.wilayah)} ${filters.level}`;
+  els.kpiTotalNote.textContent = `${fmt(summary.wilayah)} ${filters.level}`;
   els.kpiSudahNote.textContent = `${formatPercent(summary.sudah, entitas)} dari ${fmt(entitas)} entitas`;
   els.kpiBelumNote.textContent = `${formatPercent(summary.belum, entitas)} dari ${fmt(entitas)} entitas`;
   setMeter('meter-sudah', summary.sudah, entitas);
   setMeter('meter-belum', summary.belum, entitas);
 
   const kategoriLabel = filters.kategori === 'ALL' ? 'semua kategori' : filters.kategori;
-  els.result.textContent = `${formatDate(filters.tanggal, 'long')} · ${kategoriLabel} · level ${filters.level} · ${fmt(summary.wilayah)} wilayah · ${fmt(entitas)} entitas`;
+  const span = filters.label || formatDate(filters.tanggal, 'long');
+  els.result.textContent = `${span} · ${kategoriLabel} · level ${filters.level} · ${fmt(summary.wilayah)} wilayah · ${fmt(entitas)} entitas`;
+  els.compareLine.hidden = !comparing;
+  if (comparing) {
+    els.compareLabel.textContent = `Dibanding ${filters.pembandingLabel}`;
+    els.compareValue.textContent = fmt(previous);
+    els.compareTrend.textContent = trend;
+    els.compareTrend.className = compareTone(trend);
+  }
+  if (els.reportBtn) {
+    const names = { harian: 'harian', bulanan: 'bulanan', semester: 'semester', tahunan: 'tahunan' };
+    els.reportBtn.title = `Laporan ${names[filters.periode] || 'harian'} seluruh kategori pada level Polda.`;
+  }
+}
+
+function compareTone(text) {
+  if (text.startsWith('▲') || text === 'baru') return 'up';
+  if (text.startsWith('▼')) return 'down';
+  return 'flat';
 }
 
 function setMeter(id, part, total) {
@@ -481,6 +717,7 @@ function chartLines(label) {
 }
 
 function barColor(item) {
+  if (!item?.total_rows) return '#d5dee8';
   if (!item?.action) return '#cbd5e1';
   const selected = item.action === 'wilayah'
     && state.query.trim().toLowerCase() === String(item.value).toLowerCase();
@@ -488,39 +725,52 @@ function barColor(item) {
 }
 
 function renderCharts(payload) {
-  const hasRows = payload.rows.length > 0;
   const series = barSeries(payload);
   state.barSeries = series;
   const useKategori = payload.chart_mode === 'kategori';
+  const hasSeries = series.length > 0;
 
   els.chartTitle.textContent = useKategori
     ? 'Total baris per kategori'
     : `Total baris per ${payload.filters.level === 'polda' ? 'Polda' : 'Polres'}`;
   const wilayahCount = payload.by_wilayah?.length || series.length;
   const omitted = !useKategori ? Math.max(0, wilayahCount - series.length) : 0;
+  const zeroCount = useKategori ? series.filter((item) => !item.total_rows).length : 0;
   els.chartSub.textContent = useKategori
-    ? 'Klik batang untuk menyaring kategori'
+    ? `Klik kartu untuk menyaring${zeroCount ? ` · ${fmt(zeroCount)} kategori bernilai 0` : ''}`
     : omitted
       ? `Klik batang untuk menyaring tabel. ${fmt(series.length)} tertinggi dari ${fmt(wilayahCount)} ${payload.filters.level}`
       : `Klik batang untuk menyaring tabel per ${payload.filters.level}`;
 
-  els.barBox.hidden = !hasRows;
-  els.chartEmpty.hidden = hasRows;
-  if (hasRows) {
-    const tall = series.some((item) => chartLines(item.label).length > 1);
-    els.barBox.style.height = `${Math.max(280, series.length * (tall ? 48 : 34) + 52)}px`;
+  els.barBox.hidden = !hasSeries;
+  els.chartEmpty.hidden = hasSeries;
+  els.barBox.classList.toggle('is-tiles', useKategori && hasSeries);
+  document.getElementById('chart-bar').hidden = useKategori || !hasSeries;
+  if (!hasSeries) {
+    els.catBoard.hidden = true;
+    if (state.charts.bar) releaseChart('bar');
+  } else if (useKategori) {
+    if (state.charts.bar) releaseChart('bar');
+    els.catBoard.hidden = false;
+    renderCatBoard(series);
+  } else {
+    els.catBoard.hidden = true;
+    els.catBoard.innerHTML = '';
     drawBar(series);
-  } else if (state.charts.bar) {
-    releaseChart('bar');
   }
 
   const sudah = payload.summary.sudah;
   const belum = payload.summary.belum;
   const total = sudah + belum;
+  els.statusTitle.textContent = 'Status kompulir';
+  els.statusSub.textContent = 'Klik irisan atau daftar untuk menyaring tabel';
+  els.statusCaption.textContent = 'sudah';
+  els.legendSudahLabel.innerHTML = '<i class="swatch sudah"></i> Sudah';
+  els.legendBelumLabel.innerHTML = '<i class="swatch belum"></i> Belum';
   els.donutLayout.hidden = total === 0;
   els.statusEmpty.hidden = total !== 0;
-  els.legendSudah.textContent = fmt(sudah);
-  els.legendBelum.textContent = fmt(belum);
+  els.legendSudah.textContent = total ? `${fmt(sudah)} · ${formatPercent(sudah, total)}` : fmt(sudah);
+  els.legendBelum.textContent = total ? `${fmt(belum)} · ${formatPercent(belum, total)}` : fmt(belum);
   els.statusRate.textContent = total ? formatPercent(sudah, total) : '—';
 
   if (total > 0) drawStatus(sudah, belum);
@@ -544,6 +794,20 @@ async function onBarClick(item) {
     renderTable();
     paintBarActive();
   }
+}
+
+function renderCatBoard(series) {
+  const max = series.reduce((peak, item) => Math.max(peak, item.total_rows), 0);
+  const selected = els.kategori.value;
+  els.catBoard.innerHTML = series.map((item) => {
+    const width = max && item.total_rows ? Math.max(8, Math.sqrt(item.total_rows / max) * 100) : 0;
+    const on = selected === item.value;
+    return `<button type="button" class="cat-tile${item.total_rows ? '' : ' is-zero'}${on ? ' is-on' : ''}" data-cat="${esc(item.value)}">
+      <span>${esc(item.label)}</span>
+      <b>${fmt(item.total_rows)}</b>
+      <i style="width:${width}%"></i>
+    </button>`;
+  }).join('');
 }
 
 function paintBarActive() {
@@ -602,7 +866,7 @@ function drawBar(series) {
     options: {
       indexAxis: 'y',
       maintainAspectRatio: false,
-      layout: { padding: { right: 56 } },
+      layout: { padding: { right: 108 } },
       animation: false,
       interaction: { mode: 'nearest', axis: 'y', intersect: false },
       onHover(event, elements) {
@@ -836,7 +1100,20 @@ els.form.addEventListener('submit', (event) => {
   load({ refresh: true });
 });
 
-els.tanggal.addEventListener('change', () => load({ refresh: false }));
+els.catBoard.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-cat]');
+  if (!button) return;
+  onBarClick({ action: 'kategori', value: button.dataset.cat });
+});
+
+els.tanggal.addEventListener('change', () => {
+  rememberAnchor(els.tanggal.value);
+  load({ refresh: false });
+});
+els.bulan.addEventListener('change', () => load({ refresh: false }));
+els.semesterHalf.addEventListener('change', () => load({ refresh: false }));
+els.semesterYear.addEventListener('change', () => load({ refresh: false }));
+els.tahun.addEventListener('change', () => load({ refresh: false }));
 els.kategori.addEventListener('change', () => load({ refresh: false }));
 
 document.querySelectorAll('[data-level]').forEach((button) => {
@@ -845,6 +1122,20 @@ document.querySelectorAll('[data-level]').forEach((button) => {
     document.querySelectorAll('[data-level]').forEach((item) => {
       item.setAttribute('aria-pressed', String(item === button));
     });
+    load({ refresh: false });
+  });
+});
+
+document.querySelectorAll('[data-periode]').forEach((button) => {
+  button.addEventListener('click', () => {
+    if (button.getAttribute('aria-pressed') === 'true') return;
+    const anchor = anchorDate() || state.today;
+    document.querySelectorAll('[data-periode]').forEach((item) => {
+      item.setAttribute('aria-pressed', String(item === button));
+    });
+    rememberAnchor(anchor);
+    syncPeriodControls();
+    state.status = 'all';
     load({ refresh: false });
   });
 });
@@ -904,9 +1195,18 @@ els.sourceExport.addEventListener('click', exportSourceCsv);
 
 els.sourcePanel = document.getElementById('source-panel');
 els.sourcePanel.addEventListener('click', (event) => {
+  const subBtn = event.target.closest('[data-subcat]');
+  if (subBtn) {
+    const next = `${subBtn.dataset.subparent}\u0001${subBtn.dataset.subcat}`;
+    state.sourceSub = state.sourceSub === next ? '' : next;
+    state.sourcePage = 1;
+    if (state.sourceDetail) renderSourceDetail(state.sourceDetail);
+    return;
+  }
   const categoryBtn = event.target.closest('[data-source]');
   if (categoryBtn) {
     state.sourceKey = categoryBtn.dataset.source;
+    state.sourceSub = '';
     state.sourcePage = 1;
     renderSourceTabs();
     loadSourceDetail(state.sourceKey);
@@ -940,27 +1240,34 @@ function previousDay(iso) {
 }
 
 els.reportBtn.addEventListener('click', async () => {
-  if (!els.tanggal.value || !window.KompulirReport) return;
+  const tanggal = anchorDate();
+  if (!tanggal || !window.KompulirReport) return;
   clearError();
   setLoading(true);
   const label = els.reportBtn.textContent;
   els.reportBtn.textContent = 'Menyusun…';
   try {
-    const tanggal = els.tanggal.value;
+    const filters = state.payload?.filters || {};
+    const periode = filters.periode || currentPeriode();
+    const mulai = filters.mulai || tanggal;
+    const sampai = filters.sampai || tanggal;
+    const prevMulai = filters.pembandingMulai || previousDay(tanggal);
+    const prevSampai = filters.pembandingSampai || prevMulai;
     const current = state.payload;
     const reusable = current
       && current.filters.tanggal === tanggal
+      && (current.filters.periode || 'harian') === periode
       && current.filters.level === 'polda'
       && current.filters.kategori === 'ALL';
     const loadJson = async (url) => readJson(await fetch(url));
     const [payload, summary, previous] = await Promise.all([
       reusable
         ? current
-        : loadJson(`/api/kompulir?${new URLSearchParams({ tanggal, level: 'polda' })}`),
-      state.sources && state.sourcesDate === tanggal
+        : loadJson(`/api/kompulir?${new URLSearchParams({ tanggal, level: 'polda', periode })}`),
+      state.sources && state.sourcesDate === `${mulai}|${sampai}`
         ? state.sources
-        : loadJson(`/api/kompulir/sumber?${new URLSearchParams({ tanggal })}`),
-      loadJson(`/api/kompulir/sumber?${new URLSearchParams({ tanggal: previousDay(tanggal) })}`).catch(() => null),
+        : loadJson(`/api/kompulir/sumber?${new URLSearchParams({ mulai, sampai })}`),
+      loadJson(`/api/kompulir/sumber?${new URLSearchParams({ mulai: prevMulai, sampai: prevSampai })}`).catch(() => null),
     ]);
     await window.KompulirReport.save(payload, summary, previous);
   } catch (err) {

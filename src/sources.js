@@ -1,6 +1,6 @@
 const { query } = require('./db');
 
-const textFilter = `is_deleted = '0' AND is_valid = 0 AND tanggal = $1::date`;
+const textFilter = `is_deleted = '0' AND is_valid = 0 AND tanggal BETWEEN $1::date AND $2::date`;
 
 function column(key, label, sql, numeric = false) {
   return { key, label, sql, numeric };
@@ -136,7 +136,7 @@ const SOURCES = [
     key: 'VEHICLE',
     label: 'Vehicle',
     table: 'tbl_import_ranmor_eri',
-    where: 'is_deleted = 0 AND tanggal = $1::date',
+    where: 'is_deleted = 0 AND tanggal BETWEEN $1::date AND $2::date',
     group: ['tanggal', 'polda', 'polres', 'jenis_kendaraan'],
     columns: [
       dateColumn('tanggal', 'Tanggal'),
@@ -181,7 +181,8 @@ const SOURCES = [
     key: 'ACCIDENT',
     label: 'Accident',
     table: 'tbl_import_data_kecelakaan_irsms',
-    where: `is_delete::text = '0' AND is_valid = 1 AND tanggal_kejadian = $1::date`,
+    where: `is_delete::text = '0' AND is_valid = 1 AND tanggal_kejadian BETWEEN $1::date AND $2::date`,
+    reportAggregate: 'count(*)',
     group: ['tanggal_kejadian', 'polda', 'polres', 'tingkat_kecelakaan'],
     columns: [
       dateColumn('tanggal_kejadian', 'Tanggal kejadian'),
@@ -267,7 +268,8 @@ const SOURCES = [
     key: 'VIOLATION',
     label: 'Violation',
     table: 'tbl_summary_dakgar_polres',
-    where: 'tanggal = $1::date',
+    where: 'tanggal BETWEEN $1::date AND $2::date',
+    reportAggregate: `sum(jumlah) FILTER (WHERE upper(btrim(sub_kategori::text)) = 'TILANG')`,
     group: ['tanggal', 'polda', 'polres', 'kategori', 'sub_kategori'],
     columns: [
       dateColumn('tanggal', 'Tanggal'),
@@ -291,12 +293,19 @@ function totalExpr(source) {
 }
 
 function summarySql() {
-  return SOURCES.map((source) => `SELECT '${source.key}'::text AS kategori,
+  return SOURCES.map((source) => {
+    const jumlahExpr = `coalesce(${totalExpr(source)}, 0)::float8`;
+    const laporanExpr = source.reportAggregate
+      ? `coalesce(${source.reportAggregate}, 0)::float8`
+      : jumlahExpr;
+    return `SELECT '${source.key}'::text AS kategori,
             coalesce(nullif(btrim(polda::text), ''), '—') AS polda,
-            coalesce(${totalExpr(source)}, 0)::float8 AS jumlah
+            ${jumlahExpr} AS jumlah,
+            ${laporanExpr} AS laporan
        FROM ${source.table}
       WHERE ${source.where}
-      GROUP BY 2`).join('\nUNION ALL\n');
+      GROUP BY 2`;
+  }).join('\nUNION ALL\n');
 }
 
 function shapeSource(source, level) {
@@ -340,31 +349,66 @@ function present(source, rows) {
   };
 }
 
-async function loadSourceSummary(tanggal) {
-  const result = await query(summarySql(), [tanggal]);
+async function loadSourceSummary(start, end) {
+  const result = await query(summarySql(), [start, end || start]);
   const byKey = new Map(SOURCES.map((source) => [source.key, {
     key: source.key,
     label: source.label,
     jumlah: 0,
+    laporan: 0,
     polda: [],
   }]));
   result.rows.forEach((row) => {
     const item = byKey.get(row.kategori);
     if (!item) return;
     const jumlah = Number(row.jumlah);
+    const laporan = Number(row.laporan);
     const value = Number.isFinite(jumlah) ? jumlah : 0;
+    const reportValue = Number.isFinite(laporan) ? laporan : value;
     item.jumlah += value;
-    if (value) item.polda.push({ polda: row.polda || '—', jumlah: value });
+    item.laporan += reportValue;
+    if (reportValue) item.polda.push({ polda: row.polda || '—', jumlah: reportValue });
   });
   return [...byKey.values()];
 }
 
-async function loadSourceDetail(tanggal, level, key) {
+async function loadSourceDetail(start, end, level, key) {
   const source = SOURCES.find((item) => item.key === key);
   if (!source) return null;
   const shaped = shapeSource(source, level === 'polda' ? 'polda' : 'polres');
-  const result = await query(sourceSql(shaped), [tanggal]);
+  const result = await query(sourceSql(shaped), [start, end || start]);
   return present(shaped, result.rows);
 }
 
-module.exports = { loadSourceSummary, loadSourceDetail, SOURCES };
+function periodSql(level) {
+  const polresSelect = level === 'polres'
+    ? `coalesce(nullif(btrim(polres::text), ''), '—') AS polres,`
+    : `'—'::text AS polres,`;
+  const groupBy = level === 'polres' ? '2, 3' : '2';
+  return SOURCES.map((source) => `SELECT '${source.key}'::text AS kategori,
+            coalesce(nullif(btrim(polda::text), ''), '—') AS polda,
+            ${polresSelect}
+            coalesce(${totalExpr(source)}, 0)::float8 AS jumlah
+       FROM ${source.table}
+      WHERE ${source.where}
+      GROUP BY ${groupBy}`).join('\nUNION ALL\n');
+}
+
+async function loadPeriodRows(start, end, level) {
+  const result = await query(periodSql(level === 'polda' ? 'polda' : 'polres'), [start, end || start]);
+  return result.rows.map((row) => {
+    const jumlah = Number(row.jumlah);
+    const total = Number.isFinite(jumlah) ? jumlah : 0;
+    return {
+      tanggal: end || start,
+      polda: row.polda || '—',
+      polres: level === 'polda' ? '' : (row.polres || '—'),
+      tabel_name: '',
+      kategori: row.kategori,
+      total_rows: total,
+      status_kompulir: total > 0 ? 'sudah' : 'belum',
+    };
+  }).filter((row) => row.total_rows > 0);
+}
+
+module.exports = { loadSourceSummary, loadSourceDetail, loadPeriodRows, SOURCES };

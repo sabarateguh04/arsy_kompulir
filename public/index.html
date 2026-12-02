@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kompulir Harian</title>
-  <link rel="stylesheet" href="/css/app.css?v=11">
-  <link rel="stylesheet" href="/css/report.css?v=13">
+  <title>Kompulir</title>
+  <link rel="stylesheet" href="/css/app.css?v=17">
+  <link rel="stylesheet" href="/css/report.css?v=14">
 </head>
 <body>
   <header class="mast">
@@ -14,11 +14,11 @@
         <img class="mark" src="/img/lalu-lintas.png" alt="">
         <div>
           <p class="eyebrow">ARSY · Master Data</p>
-          <h1>Kompulir Harian</h1>
+          <h1>Kompulir</h1>
         </div>
       </div>
       <div class="mast-side">
-        <p class="lede">Kelengkapan data harian per kategori, pada level Polres atau Polda.</p>
+        <p class="lede">Kelengkapan data per kategori, harian sampai tahunan, pada level Polres atau Polda.</p>
         <p class="mast-date" id="mast-date">Memeriksa tanggal database…</p>
       </div>
     </div>
@@ -26,18 +26,36 @@
 
   <main class="wrap">
     <form id="filters" class="panel filters">
-      <div class="filters-grid">
-        <label class="field">
-          <span>Tanggal</span>
+      <div class="filter-bar">
+        <div class="field period-field">
+          <span>Periode</span>
+          <div class="segment period-segment" role="group" aria-label="Periode laporan">
+            <button type="button" data-periode="harian" aria-pressed="true">Harian</button>
+            <button type="button" data-periode="bulanan" aria-pressed="false">Bulanan</button>
+            <button type="button" data-periode="semester" aria-pressed="false">Semester</button>
+            <button type="button" data-periode="tahunan" aria-pressed="false">Tahunan</button>
+          </div>
+        </div>
+        <label class="field anchor-field" id="anchor-field">
+          <span id="anchor-label">Tanggal</span>
           <input id="tanggal" name="tanggal" type="date" required>
+          <input id="bulan" type="month" hidden>
+          <span class="anchor-pair" id="semester-wrap" hidden>
+            <select id="semester-half" aria-label="Paruh semester">
+              <option value="1">Semester I</option>
+              <option value="2">Semester II</option>
+            </select>
+            <select id="semester-year" aria-label="Tahun semester"></select>
+          </span>
+          <select id="tahun" aria-label="Tahun" hidden></select>
         </label>
-        <label class="field">
+        <label class="field kategori-field">
           <span>Kategori</span>
           <select id="kategori" name="kategori">
             <option value="">Semua Kategori</option>
           </select>
         </label>
-        <div class="field">
+        <div class="field level-field">
           <span>Level</span>
           <div class="segment" role="group" aria-label="Level wilayah">
             <button type="button" data-level="polres" aria-pressed="true">Polres</button>
@@ -49,12 +67,18 @@
           <button type="button" class="export" id="report-btn" disabled title="Laporan harian seluruh kategori pada level Polda, untuk tanggal yang dipilih.">Unduh laporan</button>
         </div>
       </div>
+      <p id="anchor-hint" class="anchor-hint"></p>
     </form>
 
     <div id="loadbar" class="loadbar" hidden></div>
     <div id="alert" class="alert" role="alert" hidden></div>
 
     <p class="result-line" id="result-line" aria-live="polite"></p>
+    <div id="compare-line" class="compare-line" hidden>
+      <span id="compare-label">Dibanding</span>
+      <b id="compare-value">—</b>
+      <em id="compare-trend">—</em>
+    </div>
 
     <section class="kpis" aria-label="Ringkasan">
       <article class="kpi total">
@@ -70,7 +94,7 @@
         <div class="meter" aria-hidden="true"><i id="meter-sudah"></i></div>
       </article>
       <article class="kpi belum">
-        <p>Belum kompulir</p>
+        <p id="kpi-belum-label">Belum kompulir</p>
         <b id="kpi-belum">—</b>
         <span id="kpi-belum-note">entitas berstatus belum</span>
         <div class="meter" aria-hidden="true"><i id="meter-belum"></i></div>
@@ -84,6 +108,7 @@
           <p id="chart-sub">Perbandingan total_rows</p>
         </header>
         <div class="chart-box" id="bar-box">
+          <div id="cat-board" class="cat-board" hidden></div>
           <canvas id="chart-bar" aria-label="Grafik total baris"></canvas>
         </div>
         <p id="chart-empty" class="empty" hidden>Belum ada data untuk digambar.</p>
@@ -91,27 +116,27 @@
 
       <article class="panel chart-card">
         <header class="card-head">
-          <h2>Status kompulir</h2>
-          <p>Klik irisan atau daftar untuk menyaring tabel</p>
+          <h2 id="status-title">Status kompulir</h2>
+          <p id="status-sub">Klik irisan atau daftar untuk menyaring tabel</p>
         </header>
         <div class="donut-layout" id="donut-layout">
           <div class="donut-wrap">
             <canvas id="chart-status" aria-label="Grafik komposisi status"></canvas>
             <div class="donut-center">
               <strong id="status-rate">—</strong>
-              <span>sudah</span>
+              <span id="status-caption">sudah</span>
             </div>
           </div>
           <ul class="status-key">
             <li>
               <button type="button" class="status-pick" data-status="sudah">
-                <span><i class="swatch sudah"></i> Sudah</span>
+                <span id="legend-sudah-label"><i class="swatch sudah"></i> Sudah</span>
                 <strong id="legend-sudah">—</strong>
               </button>
             </li>
             <li>
               <button type="button" class="status-pick" data-status="belum">
-                <span><i class="swatch belum"></i> Belum</span>
+                <span id="legend-belum-label"><i class="swatch belum"></i> Belum</span>
                 <strong id="legend-belum">—</strong>
               </button>
             </li>
@@ -192,7 +217,7 @@
 
   <script src="/vendor/chart.umd.js"></script>
   <script src="/vendor/html2canvas.min.js"></script>
-  <script src="/js/report.js?v=15"></script>
-  <script src="/js/app.js?v=9"></script>
+  <script src="/js/report.js?v=18"></script>
+  <script src="/js/app.js?v=13"></script>
 </body>
 </html>

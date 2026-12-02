@@ -1,7 +1,8 @@
 const express = require('express');
 const { query, ensureInfo, mapDbError } = require('../db');
 const { CATEGORIES, LEVELS } = require('../categories');
-const { loadSourceSummary, loadSourceDetail, SOURCES } = require('../sources');
+const { loadSourceSummary, loadSourceDetail, loadPeriodRows, SOURCES } = require('../sources');
+const { PERIODS, periodOf, filtersFor } = require('../periode');
 
 const router = express.Router();
 
@@ -26,7 +27,7 @@ function isValidDate(value) {
   );
 }
 
-function summarize(rows, level) {
+function summarize(rows, level, fillCategories = false) {
   let totalRows = 0;
   let sudah = 0;
   let belum = 0;
@@ -72,6 +73,14 @@ function summarize(rows, level) {
     if (status === 'sudah') wilayahRow.sudah += 1;
     else if (status === 'belum') wilayahRow.belum += 1;
     byWilayah.set(wilayahKey, wilayahRow);
+  }
+
+  if (fillCategories) {
+    for (const name of CATEGORIES) {
+      if (!byKategori.has(name)) {
+        byKategori.set(name, { kategori: name, total_rows: 0, sudah: 0, belum: 0 });
+      }
+    }
   }
 
   const byKategoriList = [...byKategori.values()].sort((a, b) => b.total_rows - a.total_rows || a.kategori.localeCompare(b.kategori, 'id'));
@@ -128,13 +137,13 @@ async function loadKompulir(tanggal, kategori, level, force = false) {
     });
 
     const info = await ensureInfo();
-    const aggregated = summarize(rows, level);
+    const aggregated = summarize(rows, level, !kategori);
     const value = {
-      filters: {
+      filters: filtersFor(periodOf('harian', tanggal), {
         tanggal,
         kategori: kategori ?? 'ALL',
         level,
-      },
+      }),
       source: {
         database: info.database,
         schema_requested: info.schemaRequested,
@@ -160,6 +169,120 @@ async function loadKompulir(tanggal, kategori, level, force = false) {
 
   inflight.set(key, pending);
   return pending;
+}
+
+function entityKey(row, level) {
+  const polres = level === 'polda' ? '' : String(row.polres || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  const polda = String(row.polda || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  const kategori = String(row.kategori || '').trim().toUpperCase();
+  return `${polda}|${polres}|${kategori}`;
+}
+
+function mergePeriodRows(skeleton, periodRows, level, endDate) {
+  const map = new Map();
+  skeleton.forEach((row) => {
+    map.set(entityKey(row, level), {
+      tanggal: endDate,
+      polda: row.polda || '—',
+      polres: level === 'polda' ? '' : (row.polres || ''),
+      tabel_name: row.tabel_name || '',
+      kategori: row.kategori,
+      total_rows: 0,
+      status_kompulir: 'belum',
+    });
+  });
+  periodRows.forEach((row) => {
+    const key = entityKey(row, level);
+    const existing = map.get(key);
+    if (existing) {
+      existing.total_rows += row.total_rows;
+      existing.status_kompulir = existing.total_rows > 0 ? 'sudah' : 'belum';
+      return;
+    }
+    map.set(key, {
+      tanggal: endDate,
+      polda: row.polda || '—',
+      polres: level === 'polda' ? '' : (row.polres || ''),
+      tabel_name: '',
+      kategori: row.kategori,
+      total_rows: row.total_rows,
+      status_kompulir: row.total_rows > 0 ? 'sudah' : 'belum',
+    });
+  });
+  return [...map.values()];
+}
+
+async function loadSkeleton(tanggal, kategori, level) {
+  const result = await query(
+    `SELECT polda, polres, tabel_name, kategori
+       FROM get_daily_kompulir($1::date, $2::text, $3::text)`,
+    [tanggal, kategori, level]
+  );
+  return result.rows;
+}
+
+async function loadPeriod(tanggal, kategori, level, periode, force = false) {
+  const span = periodOf(periode, tanggal);
+  const key = `periode|${span.periode}|${span.start}|${span.end}|${kategori ?? ''}|${level}`;
+  if (force) cache.delete(key);
+  const hit = cache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  if (inflight.has(key)) return inflight.get(key);
+
+  const pending = (async () => {
+    const started = Date.now();
+    const [rowsAll, previousRows, skeleton] = await Promise.all([
+      loadPeriodRows(span.start, span.end, level),
+      loadPeriodRows(span.previousStart, span.previousEnd, level),
+      loadSkeleton(tanggal, kategori, level),
+    ]);
+    const match = (row) => !kategori || String(row.kategori).toUpperCase() === kategori.toUpperCase();
+    const periodRows = rowsAll.filter(match);
+    const rows = mergePeriodRows(skeleton.filter(match), periodRows, level, span.end);
+    const previousTotal = previousRows.filter(match).reduce((sum, row) => sum + row.total_rows, 0);
+    const info = await ensureInfo();
+    const aggregated = summarize(rows, level, !kategori);
+    const value = {
+      filters: filtersFor(span, {
+        tanggal,
+        kategori: kategori ?? 'ALL',
+        level,
+      }),
+      comparison: {
+        total: aggregated.summary.total_rows,
+        previous: previousTotal,
+      },
+      source: {
+        database: info.database,
+        schema_requested: info.schemaRequested,
+        schema_active: info.schemaActive,
+        function: info.functionName,
+        note: 'Agregat rentang tanggal dari tabel sumber.',
+      },
+      ...aggregated,
+      rows,
+      elapsed_ms: Date.now() - started,
+      generated_at: new Date().toISOString(),
+    };
+    cache.set(key, { expires: Date.now() + CACHE_MS * 6, value });
+    console.log(
+      `[periode] ${span.periode} ${span.start}..${span.end} vs ${span.previousStart}..${span.previousEnd} ` +
+        `kategori=${kategori ?? 'ALL'} level=${level} rows=${rows.length} ${value.elapsed_ms}ms`
+    );
+    return value;
+  })().finally(() => {
+    inflight.delete(key);
+  });
+
+  inflight.set(key, pending);
+  return pending;
+}
+
+function readRange(req, fallback) {
+  const mulai = String(req.query.mulai || req.query.tanggal || fallback).trim();
+  const sampai = String(req.query.sampai || req.query.tanggal || mulai).trim();
+  if (!isValidDate(mulai) || !isValidDate(sampai) || mulai > sampai) return null;
+  return { mulai, sampai };
 }
 
 router.get('/health', asyncRoute(async (req, res) => {
@@ -216,10 +339,10 @@ async function cachedSource(key, loader) {
 
 router.get('/kompulir/sumber/detail', asyncRoute(async (req, res) => {
   const info = await ensureInfo();
-  const tanggal = String(req.query.tanggal || info.today).trim();
+  const range = readRange(req, info.today);
   const level = sourceLevel(req.query.level);
   const key = String(req.query.kategori || '').trim().toUpperCase();
-  if (!isValidDate(tanggal)) {
+  if (!range) {
     return res.status(400).json({
       error: 'Parameter tanggal tidak valid',
       detail: 'Gunakan format YYYY-MM-DD, contoh 2026-11-25.',
@@ -237,22 +360,28 @@ router.get('/kompulir/sumber/detail', asyncRoute(async (req, res) => {
       detail: 'Pilih salah satu kategori sumber.',
     });
   }
-  const category = await cachedSource(`sumber-detail|${tanggal}|${level}|${key}`, () => loadSourceDetail(tanggal, level, key));
-  res.json({ tanggal, level, category });
+  const category = await cachedSource(
+    `sumber-detail|${range.mulai}|${range.sampai}|${level}|${key}`,
+    () => loadSourceDetail(range.mulai, range.sampai, level, key)
+  );
+  res.json({ tanggal: range.sampai, mulai: range.mulai, sampai: range.sampai, level, category });
 }));
 
 router.get('/kompulir/sumber', asyncRoute(async (req, res) => {
   const info = await ensureInfo();
-  const tanggal = String(req.query.tanggal || info.today).trim();
-  if (!isValidDate(tanggal)) {
+  const range = readRange(req, info.today);
+  if (!range) {
     return res.status(400).json({
       error: 'Parameter tanggal tidak valid',
       detail: 'Gunakan format YYYY-MM-DD, contoh 2026-11-25.',
     });
   }
 
-  const categories = await cachedSource(`sumber|${tanggal}`, () => loadSourceSummary(tanggal));
-  res.json({ tanggal, categories });
+  const categories = await cachedSource(
+    `sumber|${range.mulai}|${range.sampai}`,
+    () => loadSourceSummary(range.mulai, range.sampai)
+  );
+  res.json({ tanggal: range.sampai, mulai: range.mulai, sampai: range.sampai, categories });
 }));
 
 router.get('/kompulir', asyncRoute(async (req, res) => {
@@ -287,7 +416,18 @@ router.get('/kompulir', asyncRoute(async (req, res) => {
     kategori = match;
   }
 
-  const payload = await loadKompulir(tanggal, kategori, rawLevel, req.query.refresh === '1');
+  const rawPeriode = String(req.query.periode || 'harian').trim().toLowerCase();
+  if (!PERIODS.includes(rawPeriode)) {
+    return res.status(400).json({
+      error: 'Parameter periode tidak valid',
+      detail: 'Gunakan harian, bulanan, semester, atau tahunan.',
+    });
+  }
+
+  const refresh = req.query.refresh === '1';
+  const payload = rawPeriode === 'harian'
+    ? await loadKompulir(tanggal, kategori, rawLevel, refresh)
+    : await loadPeriod(tanggal, kategori, rawLevel, rawPeriode, refresh);
   res.json(payload);
 }));
 

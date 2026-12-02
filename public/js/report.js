@@ -97,6 +97,11 @@
     return String(value || '—').trim().toUpperCase().replace(/^POLDA(?:\s+DAERAH)?\s+/, '');
   }
 
+  function reportAmount(item) {
+    if (item.laporan != null) return Number(item.laporan) || 0;
+    return Number(item.jumlah) || 0;
+  }
+
   function applySourceTotals(poldaMap, kategoriMap, summary) {
     const poldaByNorm = new Map();
     poldaMap.forEach((polda, key) => {
@@ -110,7 +115,7 @@
     });
     (summary.categories || []).forEach((item) => {
       const cat = kategoriMap.get(item.key);
-      if (cat) cat.input = Number(item.jumlah) || 0;
+      if (cat) cat.input = reportAmount(item);
       (item.polda || []).forEach((row) => {
         const jumlah = Number(row.jumlah) || 0;
         const polda = poldaByNorm.get(normPolda(row.polda));
@@ -183,7 +188,7 @@
 
     const previousJumlah = new Map();
     (previous?.categories || []).forEach((item) => {
-      previousJumlah.set(item.key, Number(item.jumlah) || 0);
+      previousJumlah.set(item.key, reportAmount(item));
     });
     kategoriMap.forEach((item) => {
       item.trend = trendOf(item.input, previous ? (previousJumlah.get(item.key) || 0) : null);
@@ -196,7 +201,7 @@
     const poldaCount = poldas.length;
     const kategoriCount = categories.length;
     const totalInput = summary
-      ? (summary.categories || []).reduce((sum, item) => sum + (Number(item.jumlah) || 0), 0)
+      ? (summary.categories || []).reduce((sum, item) => sum + reportAmount(item), 0)
       : poldas.reduce((sum, item) => sum + item.input, 0);
     const filledCells = categories.reduce((sum, item) => sum + item.polda.size, 0);
     const cells = poldaCount * kategoriCount;
@@ -219,12 +224,17 @@
     ));
     if (zeroCount) distribution.push(`${strong(fmt(zeroCount))} Polda belum mengisi satu pun kategori`);
 
+    const filters = payload.filters || {};
+    const periode = filters.periode || 'harian';
+    const saat = periode === 'harian' ? 'tanggal ini' : 'periode ini';
+    const periodLabel = filters.label || footerDate(tanggal);
+
     const lengkapText = lengkap
       ? `${strong(fmt(lengkap))} dari ${strong(fmt(poldaCount))} Polda mengisi seluruh kategori.`
       : 'Belum ada Polda yang mengisi seluruh kategori.';
     const summaryHtml = poldaCount
       ? `Dataset mencatat ${strong(fmt(totalInput))} input dari ${strong(fmt(poldaCount))} Polda pada ${strong(fmt(kategoriCount))} kategori. Dari ${strong(fmt(cells))} kombinasi Polda–kategori, ${strong(fmt(filledCells))} sel berisi input dan ${strong(fmt(cells - filledCells))} sel bernilai 0, sehingga keterisian sel mencapai ${strong(percent(filledCells, cells, 1))}. ${lengkapText}${distribution.length ? ` ${joinList(distribution)}.` : ''}`
-      : 'Belum ada data Polda pada tanggal ini.';
+      : `Belum ada data Polda pada ${saat}.`;
 
     const top = poldas[0];
     const withInput = poldas.filter((item) => item.input > 0);
@@ -245,7 +255,7 @@
         label: 'INPUT TERTINGGI',
         text: top && top.input
           ? `POLDA ${top.label.toUpperCase()} — ${fmt(top.input)} input (${fmt(top.filled.size)}/${fmt(kategoriCount)} kategori).`
-          : 'belum ada input pada tanggal ini.',
+          : `belum ada input pada ${saat}.`,
       },
       {
         label: 'KELENGKAPAN TERTINGGI',
@@ -263,15 +273,18 @@
         label: 'INPUT TERENDAH',
         text: low
           ? `Polda ${low.label} — ${fmt(low.input)} input nasional.`
-          : 'belum ada input pada tanggal ini.',
+          : `belum ada input pada ${saat}.`,
       },
       { label: '', text: categoryLine },
     ];
 
     return {
       tanggal,
+      periode,
+      periodLabel,
+      previousLabel: filters.pembandingLabel || '',
       year: tanggal.slice(0, 4) || String(new Date().getFullYear()),
-      footerDate: footerDate(tanggal),
+      footerDate: `${({ harian: 'Harian', bulanan: 'Bulanan', semester: 'Semester', tahunan: 'Tahunan' })[periode] || 'Harian'} · ${periodLabel}`,
       poldaCount,
       kategoriCount,
       totalInput,
@@ -292,8 +305,12 @@
   }
 
   function fileName(model) {
-    const stamp = model.footerDate.replace(/\s+/g, '_') || 'tanggal';
-    return `Laporan_ARSY_${stamp}.png`;
+    const names = { harian: 'Harian', bulanan: 'Bulanan', semester: 'Semester', tahunan: 'Tahunan' };
+    const kind = names[model.periode] || 'Harian';
+    const stamp = String(model.periodLabel || model.footerDate || 'tanggal')
+      .replace(/[\\/:*?"<>|]/g, '')
+      .replace(/\s+/g, '_');
+    return `Laporan_${kind}_${stamp}.png`;
   }
 
   function bar(ratio) {
@@ -337,6 +354,17 @@
       return `<table class="rank-table"><thead><tr><th>#</th><th>Polda</th><th>Jml</th><th>Kat.</th><th>%</th></tr></thead><tbody>${body}</tbody></table>`;
     }).join('');
 
+    const titles = {
+      harian: 'LAPORAN HARIAN',
+      bulanan: 'LAPORAN BULANAN',
+      semester: 'LAPORAN SEMESTER',
+      tahunan: 'LAPORAN TAHUNAN',
+    };
+    const title = titles[model.periode] || titles.harian;
+    const bannerSub = model.previousLabel
+      ? `${fmt(model.poldaCount)} Polda · ${esc(model.periodLabel)} dibanding ${esc(model.previousLabel)}`
+      : `${fmt(model.poldaCount)} Polda | Kesiapan Input &amp; Kelengkapan Kategori`;
+
     const insightRows = model.insights.map((item) => (
       `<p><i></i><span>${item.label ? `<b>${esc(item.label)}:</b> ` : ''}${esc(item.text)}</span></p>`
     )).join('');
@@ -351,9 +379,9 @@
           <span class="vbar"></span>
           <div class="arsy-word">ARSY</div>
         </div>
-        <h1>LAPORAN HARIAN</h1>
+        <h1>${title}</h1>
         <div class="ribbon">ALGORITMA ROAD SAFETY • ${esc(model.year)}</div>
-        <p class="banner-sub">${fmt(model.poldaCount)} Polda | Kesiapan Input &amp; Kelengkapan Kategori</p>
+        <p class="banner-sub">${bannerSub}</p>
       </header>
       <div class="body">
         <section class="kpis">
