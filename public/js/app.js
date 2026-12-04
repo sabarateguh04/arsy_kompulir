@@ -26,6 +26,21 @@ const state = {
 
 const numberFormat = new Intl.NumberFormat('id-ID');
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const countUps = new Map();
+let motionContext = null;
+
+const PALETTE = {
+  ink: '#1F2630',
+  muted: '#565E6B',
+  line: '#D9D4C9',
+  card: '#FAF9F6',
+  accent: '#1F5F8B',
+  primary: '#232A34',
+  marka: '#F2B705',
+  sudah: '#2F6F5E',
+  belumSlice: '#8A8174',
+  zero: '#D9D4C9',
+};
 
 const els = {
   form: document.getElementById('filters'),
@@ -41,11 +56,21 @@ const els = {
   compareLabel: document.getElementById('compare-label'),
   compareValue: document.getElementById('compare-value'),
   compareTrend: document.getElementById('compare-trend'),
+  compareSudah: document.getElementById('compare-sudah'),
+  compareSudahLabel: document.getElementById('compare-sudah-label'),
+  compareSudahValue: document.getElementById('compare-sudah-value'),
+  compareSudahTrend: document.getElementById('compare-sudah-trend'),
+  compareBelum: document.getElementById('compare-belum'),
+  compareBelumLabel: document.getElementById('compare-belum-label'),
+  compareBelumValue: document.getElementById('compare-belum-value'),
+  compareBelumTrend: document.getElementById('compare-belum-trend'),
   kategori: document.getElementById('kategori'),
   submit: document.getElementById('submit-btn'),
   loadbar: document.getElementById('loadbar'),
   alert: document.getElementById('alert'),
   result: document.getElementById('result-line'),
+  entitasHelp: document.getElementById('entitas-help'),
+  entitasPop: document.getElementById('entitas-pop'),
   mastDate: document.getElementById('mast-date'),
   kpiTotal: document.getElementById('kpi-total'),
   kpiSudah: document.getElementById('kpi-sudah'),
@@ -60,6 +85,8 @@ const els = {
   legendSudahLabel: document.getElementById('legend-sudah-label'),
   legendBelumLabel: document.getElementById('legend-belum-label'),
   catBoard: document.getElementById('cat-board'),
+  jumlahBoard: document.getElementById('jumlah-board'),
+  jumlahSub: document.getElementById('jumlah-sub'),
   chartTitle: document.getElementById('chart-title'),
   chartSub: document.getElementById('chart-sub'),
   barBox: document.getElementById('bar-box'),
@@ -68,6 +95,7 @@ const els = {
   statusRate: document.getElementById('status-rate'),
   legendSudah: document.getElementById('legend-sudah'),
   legendBelum: document.getElementById('legend-belum'),
+  legendTotal: document.getElementById('legend-total'),
   statusEmpty: document.getElementById('status-empty'),
   search: document.getElementById('search'),
   exportBtn: document.getElementById('export-btn'),
@@ -88,13 +116,97 @@ const els = {
 };
 
 if (window.Chart) {
-  Chart.defaults.font.family = '"Segoe UI", sans-serif';
-  Chart.defaults.color = '#64748b';
-  Chart.defaults.animation = reduceMotion ? false : { duration: 400 };
+  Chart.defaults.font.family = '"Inter", "Segoe UI", sans-serif';
+  Chart.defaults.color = PALETTE.muted;
+  Chart.defaults.animation = reduceMotion ? false : { duration: 700 };
 }
 
 function fmt(value) {
   return numberFormat.format(value || 0);
+}
+
+function paintCount(el, value) {
+  const end = Number(value) || 0;
+  const previous = Number(el.dataset.count);
+  const start = Number.isFinite(previous) ? previous : 0;
+  el.dataset.count = String(end);
+  const CountUp = window.countUp && window.countUp.CountUp;
+  if (reduceMotion || !CountUp || start === end) {
+    const running = countUps.get(el);
+    if (running) running.onDestroy();
+    countUps.delete(el);
+    el.textContent = fmt(end);
+    return;
+  }
+  const running = countUps.get(el);
+  if (running && !running.error) {
+    running.update(end);
+    return;
+  }
+  const counter = new CountUp(el, end, {
+    startVal: start,
+    duration: 0.9,
+    formattingFn: (n) => fmt(Math.round(n)),
+  });
+  if (counter.error) {
+    el.textContent = fmt(end);
+    return;
+  }
+  countUps.set(el, counter);
+  counter.start();
+}
+
+function fillMeter(bar) {
+  if (!bar) return;
+  if (reduceMotion) {
+    bar.style.transform = 'scaleX(1)';
+    return;
+  }
+  bar.style.transition = 'none';
+  bar.style.transform = 'scaleX(0)';
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      bar.style.transition = 'transform 700ms cubic-bezier(.2, .7, .2, 1)';
+      bar.style.transform = 'scaleX(1)';
+    });
+  });
+}
+
+function placeSegment(segment) {
+  const indicator = segment.querySelector('.seg-indicator');
+  const active = segment.querySelector('[aria-pressed="true"]');
+  if (!indicator || !active) return;
+  indicator.style.width = `${active.offsetWidth}px`;
+  indicator.style.transform = `translateX(${active.offsetLeft}px)`;
+}
+
+function placeSegments() {
+  document.querySelectorAll('.segment.is-slide').forEach(placeSegment);
+}
+
+function playEntrance() {
+  if (reduceMotion || !window.gsap) return;
+  const nodes = ['.filters', '.kpis', '.charts', '.jumlah-panel', '.table-panel', '.source-panel']
+    .map((selector) => document.querySelector(selector))
+    .filter(Boolean);
+  motionContext = window.gsap.context(() => {
+    window.gsap.from(nodes, {
+      y: 10,
+      autoAlpha: 0,
+      duration: 0.42,
+      stagger: 0.06,
+      ease: 'power2.out',
+      clearProps: 'transform,opacity,visibility',
+    });
+  });
+}
+
+function releaseMotion() {
+  countUps.forEach((counter) => counter.onDestroy());
+  countUps.clear();
+  if (motionContext) motionContext.revert();
+  motionContext = null;
+  if (window.gsap) window.gsap.globalTimeline.clear();
 }
 
 function currentPeriode() {
@@ -221,6 +333,42 @@ function formatPercent(part, total) {
   return `${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(value)}%`;
 }
 
+const CATEGORY_LABELS = {
+  'PANJANG JALAN': 'Data Jalan',
+};
+
+const DISPLAY_LABELS = {
+  'PANJANG JALAN': 'Data Jalan',
+  'DRIVING LICENSE': 'Driving License',
+  'RAWAN TINDAK PIDANA': 'Rawan Tindak Pidana',
+  'RAWAN LANGGAR': 'Rawan Langgar',
+  PENDUDUK: 'Penduduk',
+  BLACKSPOT: 'Blackspot',
+  TROUBLESPOT: 'Troublespot',
+  'PEOPLE MOBILITY': 'People Mobility',
+  'RAWAN MACET / PERLAMBATAN': 'Rawan Macet / Perlambatan',
+  VEHICLE: 'Vehicle',
+  TRAFFIC: 'Traffic',
+  'RAWAN LAKA': 'Rawan Laka',
+  ACCIDENT: 'Accident',
+  'RAWAN BENCANA': 'Rawan Bencana',
+  'OBJECT VITAL': 'Object Vital',
+  'OPERATION CONTROL': 'Operation Control',
+  'CONTIGENCY SERVICE': 'Contingency Service',
+  'MEDIA ACTIVITY': 'Media Activity',
+  VIOLATION: 'Violation',
+};
+
+function categoryLabel(name) {
+  const key = String(name || '').trim().toUpperCase();
+  return CATEGORY_LABELS[key] || name || '—';
+}
+
+function displayCategory(name) {
+  const key = String(name || '').trim().toUpperCase();
+  return DISPLAY_LABELS[key] || categoryLabel(name);
+}
+
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;',
@@ -267,7 +415,7 @@ async function boot() {
     for (const category of meta.categories || []) {
       const option = document.createElement('option');
       option.value = category;
-      option.textContent = category;
+      option.textContent = displayCategory(category);
       els.kategori.append(option);
     }
     state.today = meta.today;
@@ -282,13 +430,16 @@ async function boot() {
   }
 }
 
+let loadRequest = 0;
+
 async function load({ refresh }) {
+  const requestId = ++loadRequest;
   clearError();
   setLoading(true);
   const tanggal = anchorDate();
   if (!tanggal) {
     showError('Pilih periode yang valid.');
-    setLoading(false);
+    if (requestId === loadRequest) setLoading(false);
     return;
   }
   const params = new URLSearchParams({
@@ -301,6 +452,7 @@ async function load({ refresh }) {
 
   try {
     const payload = await readJson(await fetch(`/api/kompulir?${params.toString()}`));
+    if (requestId !== loadRequest) return;
     state.page = 1;
     if (isComparing(payload)) state.status = 'all';
     state.payload = payload;
@@ -311,9 +463,10 @@ async function load({ refresh }) {
     renderTable();
     loadSources(payload.filters.mulai || payload.filters.tanggal, payload.filters.sampai || payload.filters.tanggal);
   } catch (err) {
+    if (requestId !== loadRequest) return;
     showError(err.message || 'Gagal mengambil data kompulir.');
   } finally {
-    setLoading(false);
+    if (requestId === loadRequest) setLoading(false);
   }
 }
 
@@ -328,11 +481,13 @@ async function loadSources(mulai, sampai) {
   if (!mulai || !els.sourceDetail) return;
   const rangeKey = `${mulai}|${sampai || mulai}`;
   if (state.sources && state.sourcesDate === rangeKey) {
+    renderJumlahBoard();
     renderSourceTabs();
     loadSourceDetail(state.sourceKey);
     return;
   }
   const requestId = ++sourceRequest;
+  renderJumlahBoard();
   els.sourceNote.textContent = 'Memuat ringkasan sumber…';
   els.sourceNav.innerHTML = '';
   els.sourceDetail.innerHTML = '<p class="empty">Mengambil ringkasan jumlah.</p>';
@@ -356,6 +511,8 @@ async function loadSources(mulai, sampai) {
       state.sourcePage = 1;
     }
     renderSourceTabs();
+    renderJumlahBoard();
+    if (state.payload) renderCharts(state.payload);
     loadSourceDetail(state.sourceKey);
   } catch (err) {
     if (requestId !== sourceRequest) return;
@@ -363,6 +520,8 @@ async function loadSources(mulai, sampai) {
     state.sourcesDate = '';
     state.sourceDetail = null;
     els.sourceNote.textContent = 'Rincian sumber gagal dimuat.';
+    els.jumlahSub.textContent = 'Jumlah laporan gagal dimuat.';
+    els.jumlahBoard.innerHTML = '';
     els.sourceNav.innerHTML = '';
     els.sourceDetail.innerHTML = `<p class="empty">${esc(err.message || 'Gagal mengambil rincian sumber.')}</p>`;
     els.sourceExport.disabled = true;
@@ -403,7 +562,8 @@ async function loadSourceDetail(key) {
 
 function sourceTabButton(category) {
   const pressed = category.key === state.sourceKey;
-  return `<button type="button" role="tab" data-source="${esc(category.key)}" aria-pressed="${pressed}" class="${category.jumlah ? '' : 'is-empty'}">
+  const tone = visualFor(category.key).color;
+  return `<button type="button" role="tab" data-source="${esc(category.key)}" aria-pressed="${pressed}" class="${category.jumlah ? '' : 'is-empty'}" style="--group:${tone}">
     <span>${esc(category.label)}</span>
     <em>${fmt(category.jumlah)}</em>
   </button>`;
@@ -628,37 +788,77 @@ function sourceSortedRows(category, rows) {
   });
 }
 
+function paintCompare(line, label, value, trend, comparing, caption, current, previous) {
+  line.hidden = !comparing;
+  if (!comparing) return;
+  const note = compareNote(current, previous);
+  label.textContent = `Dibanding ${caption}`;
+  value.textContent = fmt(previous);
+  trend.textContent = note;
+  trend.className = compareTone(note);
+}
+
 function renderSummary(payload) {
   const { summary, filters } = payload;
   const entitas = summary.entitas || 0;
   const comparing = isComparing(payload);
   const previous = Number(payload.comparison?.previous) || 0;
-  const trend = compareNote(summary.total_rows, previous);
 
-  els.kpiTotal.textContent = fmt(summary.total_rows);
-  els.kpiSudah.textContent = fmt(summary.sudah);
+  paintCount(els.kpiTotal, summary.total_rows);
+  paintCount(els.kpiSudah, summary.sudah);
   els.kpiBelumLabel.textContent = 'Belum kompulir';
-  els.kpiBelum.textContent = fmt(summary.belum);
+  paintCount(els.kpiBelum, summary.belum);
   els.kpiTotalNote.textContent = `${fmt(summary.wilayah)} ${filters.level}`;
   els.kpiSudahNote.textContent = `${formatPercent(summary.sudah, entitas)} dari ${fmt(entitas)} entitas`;
   els.kpiBelumNote.textContent = `${formatPercent(summary.belum, entitas)} dari ${fmt(entitas)} entitas`;
   setMeter('meter-sudah', summary.sudah, entitas);
   setMeter('meter-belum', summary.belum, entitas);
+  fillMeter(document.querySelector('.kpi.total .meter i'));
 
-  const kategoriLabel = filters.kategori === 'ALL' ? 'semua kategori' : filters.kategori;
+  const kategoriLabel = filters.kategori === 'ALL' ? 'semua kategori' : displayCategory(filters.kategori);
   const span = filters.label || formatDate(filters.tanggal, 'long');
   els.result.textContent = `${span} · ${kategoriLabel} · level ${filters.level} · ${fmt(summary.wilayah)} wilayah · ${fmt(entitas)} entitas`;
-  els.compareLine.hidden = !comparing;
-  if (comparing) {
-    els.compareLabel.textContent = `Dibanding ${filters.pembandingLabel}`;
-    els.compareValue.textContent = fmt(previous);
-    els.compareTrend.textContent = trend;
-    els.compareTrend.className = compareTone(trend);
-  }
+  renderEntitasHelp(payload);
+  paintCompare(els.compareLine, els.compareLabel, els.compareValue, els.compareTrend, comparing, filters.pembandingLabel, summary.total_rows, previous);
+  paintCompare(
+    els.compareSudah,
+    els.compareSudahLabel,
+    els.compareSudahValue,
+    els.compareSudahTrend,
+    comparing,
+    filters.pembandingLabel,
+    summary.sudah,
+    Number(payload.comparison?.previousSudah) || 0,
+  );
+  paintCompare(
+    els.compareBelum,
+    els.compareBelumLabel,
+    els.compareBelumValue,
+    els.compareBelumTrend,
+    comparing,
+    filters.pembandingLabel,
+    summary.belum,
+    Number(payload.comparison?.previousBelum) || 0,
+  );
   if (els.reportBtn) {
     const names = { harian: 'harian', bulanan: 'bulanan', semester: 'semester', tahunan: 'tahunan' };
     els.reportBtn.title = `Laporan ${names[filters.periode] || 'harian'} seluruh kategori pada level Polda.`;
   }
+}
+
+function renderEntitasHelp(payload) {
+  const { summary, filters } = payload;
+  const entitas = summary.entitas || 0;
+  const wilayah = summary.wilayah || 0;
+  const kategoriCount = (payload.by_kategori || []).length;
+  const levelName = filters.level === 'polda' ? 'Polda' : 'Polres';
+  const exact = kategoriCount > 0 && wilayah * kategoriCount === entitas;
+  const formula = exact
+    ? `Angka ini sama dengan ${fmt(wilayah)} wilayah × ${fmt(kategoriCount)} kategori = ${fmt(entitas)}.`
+    : `Daftar ini memuat ${fmt(wilayah)} wilayah dan ${fmt(kategoriCount)} kategori, sehingga entitas berjumlah ${fmt(entitas)}.`;
+  els.entitasHelp.hidden = entitas === 0;
+  els.entitasHelp.setAttribute('aria-label', 'Penjelasan jumlah entitas');
+  els.entitasPop.textContent = `Satu entitas adalah satu pasangan ${levelName} dan satu kategori, termasuk yang belum terisi. ${formula} Dari jumlah itu, ${fmt(summary.sudah)} sudah terisi (${formatPercent(summary.sudah, entitas)}) dan ${fmt(summary.belum)} belum (${formatPercent(summary.belum, entitas)}).`;
 }
 
 function compareTone(text) {
@@ -671,17 +871,26 @@ function setMeter(id, part, total) {
   const bar = document.getElementById(id);
   if (!bar) return;
   const pct = total ? (part / total) * 100 : 0;
-  bar.style.width = part > 0 ? `${Math.max(pct, 2.5)}%` : '0%';
+  const live = part > 0;
+  bar.style.width = live ? `${pct}%` : '0%';
+  bar.style.minWidth = live ? '6px' : '0px';
+  fillMeter(bar);
+}
+
+function categoryBarCount(item) {
+  const key = String(item.kategori || '').toUpperCase();
+  if (key === 'ACCIDENT') return Number(item.sudah) || 0;
+  return item.total_rows;
 }
 
 function barSeries(payload) {
   if (payload.chart_mode === 'kategori') {
     return payload.by_kategori.map((item) => ({
-      label: item.kategori,
-      total_rows: item.total_rows,
+      label: displayCategory(item.kategori),
+      total_rows: categoryBarCount(item),
       action: 'kategori',
       value: item.kategori,
-    }));
+    })).sort((a, b) => b.total_rows - a.total_rows || a.label.localeCompare(b.label, 'id'));
   }
 
   const items = payload.by_wilayah.map((item) => ({
@@ -696,32 +905,20 @@ function barSeries(payload) {
 function chartLines(label) {
   const text = String(label || '—');
   const [head, tail] = text.split(' · ');
-  const parts = [head];
-  if (tail && !head.toUpperCase().includes(tail.toUpperCase())) parts.push(tail);
-  const lines = [];
-  parts.forEach((part) => {
-    const words = part.trim().split(/\s+/).filter(Boolean);
-    let line = '';
-    words.forEach((word) => {
-      const next = line ? `${line} ${word}` : word;
-      if (next.length > 24 && line) {
-        lines.push(line);
-        line = word;
-      } else {
-        line = next;
-      }
-    });
-    if (line) lines.push(line);
-  });
-  return lines.slice(0, 2);
+  const name = (head || '—').trim();
+  const parent = (tail || '').trim();
+  if (!parent || name.toUpperCase().includes(parent.toUpperCase())) return name;
+  return [name, parent];
 }
 
 function barColor(item) {
-  if (!item?.total_rows) return '#d5dee8';
-  if (!item?.action) return '#cbd5e1';
+  if (!item?.total_rows) return PALETTE.zero;
+  if (!item?.action) return PALETTE.zero;
   const selected = item.action === 'wilayah'
     && state.query.trim().toLowerCase() === String(item.value).toLowerCase();
-  return selected ? '#115e59' : '#0f766e';
+  if (selected) return PALETTE.marka;
+  const visual = window.categoryVisual?.(els.kategori.value);
+  return visual?.color || PALETTE.primary;
 }
 
 function renderCharts(payload) {
@@ -733,6 +930,11 @@ function renderCharts(payload) {
   els.chartTitle.textContent = useKategori
     ? 'Total baris per kategori'
     : `Total baris per ${payload.filters.level === 'polda' ? 'Polda' : 'Polres'}`;
+  const barisHelp = document.getElementById('baris-help');
+  if (barisHelp) {
+    barisHelp.hidden = !useKategori;
+    if (!useKategori) closeSectionHelp(barisHelp);
+  }
   const wilayahCount = payload.by_wilayah?.length || series.length;
   const omitted = !useKategori ? Math.max(0, wilayahCount - series.length) : 0;
   const zeroCount = useKategori ? series.filter((item) => !item.total_rows).length : 0;
@@ -745,9 +947,12 @@ function renderCharts(payload) {
   els.barBox.hidden = !hasSeries;
   els.chartEmpty.hidden = hasSeries;
   els.barBox.classList.toggle('is-tiles', useKategori && hasSeries);
+  els.barBox.classList.toggle('is-rank', !useKategori && hasSeries);
   document.getElementById('chart-bar').hidden = useKategori || !hasSeries;
+  const catLegend = document.getElementById('cat-legend');
   if (!hasSeries) {
     els.catBoard.hidden = true;
+    if (catLegend) catLegend.hidden = true;
     if (state.charts.bar) releaseChart('bar');
   } else if (useKategori) {
     if (state.charts.bar) releaseChart('bar');
@@ -756,6 +961,7 @@ function renderCharts(payload) {
   } else {
     els.catBoard.hidden = true;
     els.catBoard.innerHTML = '';
+    if (catLegend) catLegend.hidden = true;
     drawBar(series);
   }
 
@@ -771,6 +977,7 @@ function renderCharts(payload) {
   els.statusEmpty.hidden = total !== 0;
   els.legendSudah.textContent = total ? `${fmt(sudah)} · ${formatPercent(sudah, total)}` : fmt(sudah);
   els.legendBelum.textContent = total ? `${fmt(belum)} · ${formatPercent(belum, total)}` : fmt(belum);
+  if (els.legendTotal) els.legendTotal.textContent = fmt(total);
   els.statusRate.textContent = total ? formatPercent(sudah, total) : '—';
 
   if (total > 0) drawStatus(sudah, belum);
@@ -796,18 +1003,220 @@ async function onBarClick(item) {
   }
 }
 
-function renderCatBoard(series) {
-  const max = series.reduce((peak, item) => Math.max(peak, item.total_rows), 0);
+function reportJumlah(item) {
+  if (item?.laporan != null) return Number(item.laporan) || 0;
+  return Number(item?.jumlah) || 0;
+}
+
+function helpText(template, values) {
+  return String(template || '').replace(/\{(\w+)\}/g, (match, key) => values[key] || match);
+}
+
+function jumlahContext() {
+  const sampai = state.range?.sampai || state.payload?.filters?.sampai || state.payload?.filters?.tanggal || '';
+  return {
+    acuan: formatDate(sampai, 'long'),
+    tahun: sampai.slice(0, 4) || '—',
+    periode: state.periodLabel || formatDate(sampai, 'long'),
+  };
+}
+
+function lastUpdateText(item, help) {
+  const min = item.last_update?.min || '';
+  const max = item.last_update?.max || '';
+  if (!max) return '';
+  if (help.snapshot && min && min !== max) {
+    return `Last update: ${formatDate(min, 'long')} – ${formatDate(max, 'long')}. Tanggal terlama dan terbaru yang dipakai antar Polres.`;
+  }
+  return `Last update: ${formatDate(max, 'long')}.`;
+}
+
+const STATUS_LOKASI = ['BLACKSPOT', 'TROUBLESPOT'];
+function helpButton(key, label) {
+  return `<button type="button" class="jumlah-help" data-help="${esc(key)}" aria-expanded="false" aria-controls="jumlah-pop" aria-label="Penjelasan ${esc(label)}">?</button>`;
+}
+
+function statusLines(status) {
+  const rows = [
+    ['Active', status.active, 'is-active'],
+    ['Non Active', status.non_active, 'is-idle'],
+    ['Invalid', status.invalid, 'is-invalid'],
+  ];
+  return `<ul class="jumlah-split">${rows.map(([label, value, tone]) => (
+    `<li class="${tone}"><span>${label}</span><b>${fmt(value)}</b></li>`
+  )).join('')}</ul>`;
+}
+
+function statusMeter(status) {
+  const parts = [
+    ['is-active', Number(status.active) || 0],
+    ['is-idle', Number(status.non_active) || 0],
+    ['is-invalid', Number(status.invalid) || 0],
+  ];
+  return `<div class="status-meter" aria-hidden="true">${parts.map(([tone, value]) => (
+    `<i class="${tone}" style="flex-grow:${value}"></i>`
+  )).join('')}</div>`;
+}
+
+function visualFor(key) {
+  if (window.categoryVisual) return window.categoryVisual(key);
+  return { id: 'lainnya', label: 'Lainnya', color: '#6B7280', order: 99, icon: '' };
+}
+
+function fillGroupLegend(id) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  const groups = window.CATEGORY_GROUP_LIST || [];
+  target.hidden = groups.length === 0;
+  target.innerHTML = groups.map((group) => (
+    `<li><i style="background:${group.color}" aria-hidden="true"></i>${esc(group.label)}</li>`
+  )).join('');
+}
+
+function byGroupThenValue(a, b, valueOf) {
+  return visualFor(a.key || a.value).order - visualFor(b.key || b.value).order
+    || valueOf(b) - valueOf(a)
+    || String(a.label || '').localeCompare(String(b.label || ''), 'id');
+}
+
+function categoryMark(key) {
+  const visual = visualFor(key);
+  return `<span class="cat-mark" style="--group:${visual.color}" aria-hidden="true">${visual.icon}</span>`;
+}
+
+function renderJumlahBoard() {
+  closeJumlahHelp();
+  const categories = state.sources?.categories || [];
+  if (!categories.length) {
+    els.jumlahSub.textContent = 'Nilai Jumlah pada unduh laporan';
+    els.jumlahBoard.innerHTML = '<p class="empty">Memuat jumlah laporan…</p>';
+    return;
+  }
+  const context = jumlahContext();
+  const items = categories.map((item) => ({
+    ...item,
+    label: displayCategory(item.key),
+    value: reportJumlah(item),
+  }));
+  const statusItems = STATUS_LOKASI.map((key) => items.find((item) => item.key === key) || {
+    key,
+    label: displayCategory(key),
+    value: 0,
+    status: { active: 0, non_active: 0, invalid: 0 },
+  });
+  const present = new Set(items.map((item) => item.key));
+  statusItems.forEach((item) => {
+    if (!present.has(item.key)) items.push(item);
+  });
+  items.sort((a, b) => byGroupThenValue(a, b, (item) => item.value));
+  const filledCount = items.filter((item) => item.value).length;
   const selected = els.kategori.value;
-  els.catBoard.innerHTML = series.map((item) => {
-    const width = max && item.total_rows ? Math.max(8, Math.sqrt(item.total_rows / max) * 100) : 0;
+  els.jumlahSub.textContent = `${fmt(filledCount)} kategori terisi · ${context.periode}`;
+  fillGroupLegend('jumlah-legend');
+  const kpi = (item) => {
+    const help = window.CATEGORY_HELP?.[item.key] || {};
+    const on = selected === item.key;
+    const visual = visualFor(item.key);
+    const quiet = !item.value;
+    return `<article class="jumlah-card is-kpi${quiet ? ' is-zero' : ''}${on ? ' is-on' : ''}" style="--group:${visual.color}">
+      <div class="jumlah-top">
+        ${categoryMark(item.key)}
+        <button type="button" class="jumlah-pick" data-cat="${esc(item.key)}" title="${esc(item.label)}">${esc(item.label)}</button>
+        ${helpButton(item.key, item.label)}
+      </div>
+      <button type="button" class="jumlah-figure" data-cat="${esc(item.key)}">
+        <b>${fmt(item.value)}</b>
+        <span>${esc(help.unit || 'data')}</span>
+      </button>
+    </article>`;
+  };
+  const statusCard = (item) => {
+    const help = window.CATEGORY_HELP?.[item.key] || {};
+    const on = selected === item.key;
+    const visual = visualFor(item.key);
+    const status = item.status || { active: 0, non_active: 0, invalid: 0 };
+    return `<article class="jumlah-card is-status${on ? ' is-on' : ''}" style="--group:${visual.color}">
+      <div class="jumlah-top">
+        ${categoryMark(item.key)}
+        <button type="button" class="jumlah-pick" data-cat="${esc(item.key)}" title="${esc(item.label)}">${esc(item.label)}</button>
+        ${helpButton(item.key, item.label)}
+      </div>
+      <button type="button" class="jumlah-figure" data-cat="${esc(item.key)}">
+        <b>${fmt(item.value)}</b>
+        <span>${esc(help.unit || 'data')}</span>
+      </button>
+      ${statusMeter(status)}
+      ${statusLines(status)}
+    </article>`;
+  };
+  els.jumlahBoard.innerHTML = `<div class="jumlah-kpis">${items.map((item) => (
+    STATUS_LOKASI.includes(item.key) ? statusCard(item) : kpi(item)
+  )).join('')}</div>`;
+}
+
+function closeJumlahHelp() {
+  const pop = document.getElementById('jumlah-pop');
+  if (!pop || pop.hidden) return;
+  pop.hidden = true;
+  pop.innerHTML = '';
+  document.querySelectorAll('.jumlah-help[aria-expanded="true"]').forEach((button) => {
+    button.setAttribute('aria-expanded', 'false');
+  });
+}
+
+function placeJumlahHelp(button) {
+  const pop = document.getElementById('jumlah-pop');
+  const rect = button.getBoundingClientRect();
+  const width = pop.offsetWidth;
+  const height = pop.offsetHeight;
+  let left = rect.right - width;
+  let top = rect.bottom + 6;
+  left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+  if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
+function openJumlahHelp(button) {
+  const key = button.dataset.help;
+  const item = (state.sources?.categories || []).find((entry) => entry.key === key);
+  const help = window.CATEGORY_HELP?.[key];
+  const pop = document.getElementById('jumlah-pop');
+  if (!item || !help || !pop) return;
+  const context = jumlahContext();
+  const value = reportJumlah(item);
+  const empty = value ? '' : `<p>${help.snapshot
+    ? `Belum ada inputan pada tahun ${esc(context.tahun)} sampai ${esc(context.acuan)}.`
+    : `Belum ada inputan pada periode ${esc(context.periode)}.`}</p>`;
+  const update = lastUpdateText(item, help);
+  document.querySelectorAll('.jumlah-help[aria-expanded="true"]').forEach((open) => {
+    if (open !== button) open.setAttribute('aria-expanded', 'false');
+  });
+  button.setAttribute('aria-expanded', 'true');
+  pop.innerHTML = `<strong>${esc(item.label || key)}</strong>
+    <p>${esc(help.definition || '')}</p>
+    <p>${esc(helpText(help.method, context))}</p>
+    ${empty}
+    ${update ? `<p>${esc(update)}</p>` : ''}`;
+  pop.hidden = false;
+  placeJumlahHelp(button);
+}
+
+function renderCatBoard(series) {
+  fillGroupLegend('cat-legend');
+  const selected = els.kategori.value;
+  const ordered = series.slice().sort((a, b) => byGroupThenValue(a, b, (item) => item.total_rows));
+  const tile = (item) => {
     const on = selected === item.value;
-    return `<button type="button" class="cat-tile${item.total_rows ? '' : ' is-zero'}${on ? ' is-on' : ''}" data-cat="${esc(item.value)}">
+    const zero = !item.total_rows;
+    const visual = visualFor(item.value);
+    return `<button type="button" class="cat-tile${zero ? ' is-zero' : ''}${on ? ' is-on' : ''}" data-cat="${esc(item.value)}" title="${esc(item.label)}" style="--group:${visual.color}">
+      ${categoryMark(item.value)}
       <span>${esc(item.label)}</span>
       <b>${fmt(item.total_rows)}</b>
-      <i style="width:${width}%"></i>
     </button>`;
-  }).join('');
+  };
+  els.catBoard.innerHTML = `<div class="cat-filled">${ordered.map(tile).join('')}</div>`;
 }
 
 function paintBarActive() {
@@ -854,8 +1263,8 @@ function drawBar(series) {
         const { ctx } = chart;
         const meta = chart.getDatasetMeta(0);
         ctx.save();
-        ctx.fillStyle = '#0f172a';
-        ctx.font = '12px "Segoe UI", sans-serif';
+        ctx.fillStyle = PALETTE.ink;
+        ctx.font = '600 13px "Barlow Semi Condensed", "Arial Narrow", sans-serif';
         ctx.textBaseline = 'middle';
         meta.data.forEach((bar, index) => {
           ctx.fillText(fmt(chart.data.datasets[0].data[index]), bar.x + 8, bar.y);
@@ -866,8 +1275,8 @@ function drawBar(series) {
     options: {
       indexAxis: 'y',
       maintainAspectRatio: false,
-      layout: { padding: { right: 108 } },
-      animation: false,
+      layout: { padding: { right: 28, top: 4, bottom: 0 } },
+      animation: reduceMotion ? false : { duration: 700 },
       interaction: { mode: 'nearest', axis: 'y', intersect: false },
       onHover(event, elements) {
         const item = elements.length ? series[elements[0].index] : null;
@@ -892,18 +1301,29 @@ function drawBar(series) {
       },
       scales: {
         x: {
-          grace: '18%',
-          grid: { color: '#eef2f6' },
+          grace: '12%',
+          grid: { color: PALETTE.line },
           border: { display: false },
-          ticks: { callback: (value) => fmt(value) },
+          ticks: {
+            callback: (value) => fmt(value),
+            maxTicksLimit: 6,
+            color: PALETTE.muted,
+            font: { family: '"Barlow Semi Condensed", "Arial Narrow", sans-serif', size: 12, weight: 600 },
+          },
         },
         y: {
           grid: { display: false },
           border: { display: false },
           ticks: {
             autoSkip: false,
-            padding: 12,
-            font: { size: 12, lineHeight: 1.25 },
+            padding: 10,
+            crossAlign: 'far',
+            color: PALETTE.ink,
+            font: {
+              family: '"Inter", "Segoe UI", sans-serif',
+              size: 12,
+              lineHeight: 1.15,
+            },
             callback(value) {
               return chartLines(this.getLabelForValue(value));
             },
@@ -923,15 +1343,18 @@ function drawStatus(sudah, belum) {
       labels: ['Sudah', 'Belum'],
       datasets: [{
         data: [sudah, belum],
-        backgroundColor: ['#0f766e', '#f59e0b'],
+        backgroundColor: [PALETTE.sudah, PALETTE.belumSlice],
+        hoverBackgroundColor: [PALETTE.sudah, '#6F685C'],
+        borderColor: PALETTE.card,
         borderWidth: 0,
-        hoverOffset: 8,
+        spacing: 2,
+        hoverOffset: reduceMotion ? 0 : 8,
       }],
     },
     options: {
-      cutout: '72%',
+      cutout: '62%',
       maintainAspectRatio: false,
-      animation: false,
+      animation: reduceMotion ? false : { animateRotate: true, animateScale: false, duration: 700 },
       onHover(event, elements) {
         event.native.target.style.cursor = elements.length ? 'pointer' : 'default';
       },
@@ -960,7 +1383,7 @@ function matchedRows() {
   const rows = state.payload?.rows || [];
   const query = state.query.trim().toLowerCase();
   if (!query) return rows;
-  return rows.filter((row) => [row.tanggal, row.polda, row.polres, row.kategori, row.status_kompulir]
+  return rows.filter((row) => [row.tanggal, row.polda, row.polres, row.kategori, categoryLabel(row.kategori), displayCategory(row.kategori), row.status_kompulir]
     .some((value) => String(value ?? '').toLowerCase().includes(query)));
 }
 
@@ -992,7 +1415,9 @@ function exportCsv() {
   if (!rows.length) return;
 
   const header = EXPORT_COLUMNS.map(([, label]) => csvCell(label)).join(';');
-  const body = rows.map((row) => EXPORT_COLUMNS.map(([key]) => csvCell(row[key] ?? '')).join(';')).join('\r\n');
+  const body = rows.map((row) => EXPORT_COLUMNS.map(([key]) => csvCell(
+    key === 'kategori' ? categoryLabel(row[key]) : (row[key] ?? '')
+  )).join(';')).join('\r\n');
   const blob = new Blob([`\uFEFF${header}\r\n${body}`], { type: 'text/csv;charset=utf-8' });
   const filters = state.payload?.filters || {};
   const kategori = String(filters.kategori || 'ALL')
@@ -1053,7 +1478,7 @@ function renderTable() {
         <td>${esc(formatDate(row.tanggal))}</td>
         <td class="clip" title="${esc(row.polda)}">${esc(row.polda || '—')}</td>
         <td class="clip" title="${esc(row.polres)}">${esc(row.polres || '—')}</td>
-        <td class="clip" title="${esc(row.kategori)}">${esc(row.kategori)}</td>
+        <td class="clip" title="${esc(displayCategory(row.kategori))}">${esc(displayCategory(row.kategori))}</td>
         <td class="num">${fmt(row.total_rows)}</td>
         <td><span class="${badgeClass}">${esc(status || '—')}</span></td>
       </tr>`;
@@ -1100,10 +1525,104 @@ els.form.addEventListener('submit', (event) => {
   load({ refresh: true });
 });
 
-els.catBoard.addEventListener('click', (event) => {
+function closeSectionHelp(button) {
+  if (!button) return;
+  const pop = document.getElementById(button.getAttribute('aria-controls'));
+  if (pop) pop.hidden = true;
+  button.setAttribute('aria-expanded', 'false');
+}
+
+function placeSectionHelp(button) {
+  const pop = document.getElementById(button.getAttribute('aria-controls'));
+  if (!pop) return;
+  const rect = button.getBoundingClientRect();
+  const width = pop.offsetWidth;
+  const height = pop.offsetHeight;
+  let left = rect.left;
+  let top = rect.bottom + 6;
+  left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+  if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
+function toggleSectionHelp(button) {
+  const pop = document.getElementById(button.getAttribute('aria-controls'));
+  if (!pop) return;
+  const willOpen = pop.hidden;
+  document.querySelectorAll('.section-help').forEach((item) => {
+    if (item !== button) closeSectionHelp(item);
+  });
+  pop.hidden = !willOpen;
+  button.setAttribute('aria-expanded', String(willOpen));
+  if (willOpen) placeSectionHelp(button);
+}
+
+els.entitasHelp.addEventListener('click', (event) => {
+  event.stopPropagation();
+  const open = els.entitasPop.hidden;
+  els.entitasPop.hidden = !open;
+  els.entitasHelp.setAttribute('aria-expanded', String(open));
+});
+
+document.querySelectorAll('.section-help').forEach((button) => {
+  button.addEventListener('click', (event) => {
+    event.stopPropagation();
+    toggleSectionHelp(button);
+  });
+});
+
+document.addEventListener('click', (event) => {
+  if (!els.entitasPop.hidden) {
+    if (!event.target.closest('#entitas-pop') && !event.target.closest('#entitas-help')) {
+      els.entitasPop.hidden = true;
+      els.entitasHelp.setAttribute('aria-expanded', 'false');
+    }
+  }
+  const pop = document.getElementById('jumlah-pop');
+  if (pop && !pop.hidden && !event.target.closest('#jumlah-pop') && !event.target.closest('.jumlah-help')) {
+    closeJumlahHelp();
+  }
+  if (!event.target.closest('.section-pop') && !event.target.closest('.section-help')) {
+    document.querySelectorAll('.section-help').forEach(closeSectionHelp);
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  if (!els.entitasPop.hidden) {
+    els.entitasPop.hidden = true;
+    els.entitasHelp.setAttribute('aria-expanded', 'false');
+  }
+  closeJumlahHelp();
+  document.querySelectorAll('.section-help').forEach(closeSectionHelp);
+});
+
+window.addEventListener('resize', () => {
+  const open = document.querySelector('.jumlah-help[aria-expanded="true"]');
+  if (open) placeJumlahHelp(open);
+  const sectionHelp = document.querySelector('.section-help[aria-expanded="true"]');
+  if (sectionHelp) placeSectionHelp(sectionHelp);
+  placeSegments();
+});
+
+function onCategoryTile(event) {
   const button = event.target.closest('[data-cat]');
   if (!button) return;
   onBarClick({ action: 'kategori', value: button.dataset.cat });
+}
+
+els.catBoard.addEventListener('click', onCategoryTile);
+els.jumlahBoard.addEventListener('click', (event) => {
+  const help = event.target.closest('.jumlah-help');
+  if (help) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (help.getAttribute('aria-expanded') === 'true') closeJumlahHelp();
+    else openJumlahHelp(help);
+    return;
+  }
+  onCategoryTile(event);
 });
 
 els.tanggal.addEventListener('change', () => {
@@ -1122,6 +1641,7 @@ document.querySelectorAll('[data-level]').forEach((button) => {
     document.querySelectorAll('[data-level]').forEach((item) => {
       item.setAttribute('aria-pressed', String(item === button));
     });
+    placeSegments();
     load({ refresh: false });
   });
 });
@@ -1135,6 +1655,7 @@ document.querySelectorAll('[data-periode]').forEach((button) => {
     });
     rememberAnchor(anchor);
     syncPeriodControls();
+    placeSegments();
     state.status = 'all';
     load({ refresh: false });
   });
@@ -1292,4 +1813,8 @@ els.pager.addEventListener('click', (event) => {
   document.querySelector('.table-wrap')?.scrollTo({ top: 0 });
 });
 
+playEntrance();
+placeSegments();
+window.addEventListener('pagehide', releaseMotion);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(placeSegments);
 boot();

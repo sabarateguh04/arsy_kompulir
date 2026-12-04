@@ -3,33 +3,32 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kompulir</title>
-  <link rel="stylesheet" href="/css/app.css?v=17">
+  <title>KOMPULIR DATA</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/css/app.css?v=45">
   <link rel="stylesheet" href="/css/report.css?v=14">
 </head>
 <body>
-  <header class="mast">
+  <header class="mast ui">
     <div class="wrap mast-inner">
+      <img class="mark" src="/img/lalu-lintas.png" alt="">
       <div class="brand">
-        <img class="mark" src="/img/lalu-lintas.png" alt="">
-        <div>
-          <p class="eyebrow">ARSY · Master Data</p>
-          <h1>Kompulir</h1>
-        </div>
+        <p class="eyebrow">Algoritma Road Safety Policing</p>
+        <h1>KOMPULIR DATA</h1>
+        <p class="lede">Dashboard Monitoring Dan Kompulir Kelengkapan data per kategori, harian sampai tahunan, pada level Polda sampai Polres.</p>
       </div>
-      <div class="mast-side">
-        <p class="lede">Kelengkapan data per kategori, harian sampai tahunan, pada level Polres atau Polda.</p>
-        <p class="mast-date" id="mast-date">Memeriksa tanggal database…</p>
-      </div>
+      <p class="mast-date" id="mast-date">Memeriksa tanggal database…</p>
     </div>
+    <p class="mast-version">v2.1</p>
   </header>
 
-  <main class="wrap">
+  <main class="wrap ui">
     <form id="filters" class="panel filters">
       <div class="filter-bar">
         <div class="field period-field">
           <span>Periode</span>
-          <div class="segment period-segment" role="group" aria-label="Periode laporan">
+          <div class="segment period-segment is-slide" role="group" aria-label="Periode laporan">
+            <i class="seg-indicator" aria-hidden="true"></i>
             <button type="button" data-periode="harian" aria-pressed="true">Harian</button>
             <button type="button" data-periode="bulanan" aria-pressed="false">Bulanan</button>
             <button type="button" data-periode="semester" aria-pressed="false">Semester</button>
@@ -57,7 +56,8 @@
         </label>
         <div class="field level-field">
           <span>Level</span>
-          <div class="segment" role="group" aria-label="Level wilayah">
+          <div class="segment is-slide" role="group" aria-label="Level wilayah">
+            <i class="seg-indicator" aria-hidden="true"></i>
             <button type="button" data-level="polres" aria-pressed="true">Polres</button>
             <button type="button" data-level="polda" aria-pressed="false">Polda</button>
           </div>
@@ -73,30 +73,49 @@
     <div id="loadbar" class="loadbar" hidden></div>
     <div id="alert" class="alert" role="alert" hidden></div>
 
-    <p class="result-line" id="result-line" aria-live="polite"></p>
-    <div id="compare-line" class="compare-line" hidden>
-      <span id="compare-label">Dibanding</span>
-      <b id="compare-value">—</b>
-      <em id="compare-trend">—</em>
+    <div class="result-row">
+      <p class="result-line" id="result-line" aria-live="polite"></p>
+      <button type="button" id="entitas-help" class="help-btn" hidden aria-expanded="false" aria-controls="entitas-pop">?</button>
+      <div id="entitas-pop" class="help-pop" hidden role="note"></div>
     </div>
-
     <section class="kpis" aria-label="Ringkasan">
       <article class="kpi total">
         <p>Total baris data</p>
         <b id="kpi-total">—</b>
         <span id="kpi-total-note">SUM(total_rows)</span>
+        <div id="compare-line" class="compare-line" hidden>
+          <span id="compare-label">Dibanding</span>
+          <span class="compare-figures">
+            <b id="compare-value">—</b>
+            <em id="compare-trend">—</em>
+          </span>
+        </div>
         <div class="meter" aria-hidden="true"><i></i></div>
       </article>
       <article class="kpi sudah">
         <p>Sudah kompulir</p>
         <b id="kpi-sudah">—</b>
         <span id="kpi-sudah-note">entitas berstatus sudah</span>
+        <div id="compare-sudah" class="compare-line" hidden>
+          <span id="compare-sudah-label">Dibanding</span>
+          <span class="compare-figures">
+            <b id="compare-sudah-value">—</b>
+            <em id="compare-sudah-trend">—</em>
+          </span>
+        </div>
         <div class="meter" aria-hidden="true"><i id="meter-sudah"></i></div>
       </article>
       <article class="kpi belum">
         <p id="kpi-belum-label">Belum kompulir</p>
         <b id="kpi-belum">—</b>
         <span id="kpi-belum-note">entitas berstatus belum</span>
+        <div id="compare-belum" class="compare-line" hidden>
+          <span id="compare-belum-label">Dibanding</span>
+          <span class="compare-figures">
+            <b id="compare-belum-value">—</b>
+            <em id="compare-belum-trend">—</em>
+          </span>
+        </div>
         <div class="meter" aria-hidden="true"><i id="meter-belum"></i></div>
       </article>
     </section>
@@ -104,7 +123,14 @@
     <section class="charts" aria-label="Grafik">
       <article class="panel chart-card">
         <header class="card-head">
-          <h2 id="chart-title">Total baris</h2>
+          <div class="head-line">
+            <div class="title-help">
+              <h2 id="chart-title">Total baris</h2>
+              <button type="button" id="baris-help" class="section-help" hidden aria-expanded="false" aria-controls="baris-pop" aria-label="Penjelasan total baris per kategori">?</button>
+              <div id="baris-pop" class="help-pop section-pop" hidden role="note">Total rows / baris data yang sudah terinput.</div>
+            </div>
+            <ul id="cat-legend" class="group-legend" hidden></ul>
+          </div>
           <p id="chart-sub">Perbandingan total_rows</p>
         </header>
         <div class="chart-box" id="bar-box">
@@ -140,10 +166,29 @@
                 <strong id="legend-belum">—</strong>
               </button>
             </li>
+            <li class="status-total">
+              <span>Total</span>
+              <strong id="legend-total">—</strong>
+            </li>
           </ul>
         </div>
         <p id="status-empty" class="empty" hidden>Tidak ada entitas pada filter ini.</p>
       </article>
+    </section>
+
+    <section class="panel jumlah-panel" aria-label="Total jumlah per kategori">
+      <header class="card-head">
+        <div class="head-line">
+          <div class="title-help">
+            <h2>Total jumlah per kategori</h2>
+            <button type="button" id="jumlah-section-help" class="section-help" aria-expanded="false" aria-controls="jumlah-section-pop" aria-label="Penjelasan total jumlah per kategori">?</button>
+            <div id="jumlah-section-pop" class="help-pop section-pop" hidden role="note">Jumlah data yang sudah terinput.</div>
+          </div>
+          <ul id="jumlah-legend" class="group-legend" hidden></ul>
+        </div>
+        <p id="jumlah-sub">Nilai Jumlah pada unduh laporan</p>
+      </header>
+      <div id="jumlah-board"></div>
     </section>
 
     <section class="panel table-panel" aria-label="Tabel data">
@@ -213,11 +258,17 @@
     </section>
   </main>
 
+  <div id="jumlah-pop" class="jumlah-pop" role="dialog" aria-modal="false" hidden></div>
   <div id="report-stage" aria-hidden="true"></div>
 
   <script src="/vendor/chart.umd.js"></script>
   <script src="/vendor/html2canvas.min.js"></script>
-  <script src="/js/report.js?v=18"></script>
-  <script src="/js/app.js?v=13"></script>
+  <script src="/vendor/gsap.min.js"></script>
+  <script src="/vendor/countUp.umd.js"></script>
+  <script src="/js/report.js?v=19"></script>
+  <script src="/js/category-help.js?v=1"></script>
+  <script src="/js/category-groups.js?v=1"></script>
+  <script src="/js/app.js?v=36"></script>
+  <script type="module" src="/js/motion.js?v=1"></script>
 </body>
 </html>

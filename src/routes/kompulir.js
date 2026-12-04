@@ -1,6 +1,6 @@
 const express = require('express');
 const { query, ensureInfo, mapDbError } = require('../db');
-const { CATEGORIES, LEVELS } = require('../categories');
+const { CATEGORIES, LEVELS, isVisibleCategory, kompulirScopeSql } = require('../categories');
 const { loadSourceSummary, loadSourceDetail, loadPeriodRows, SOURCES } = require('../sources');
 const { PERIODS, periodOf, filtersFor } = require('../periode');
 
@@ -118,7 +118,8 @@ async function loadKompulir(tanggal, kategori, level, force = false) {
               kategori,
               total_rows,
               status_kompulir
-         FROM get_daily_kompulir($1::date, $2::text, $3::text)`,
+         FROM get_daily_kompulir($1::date, $2::text, $3::text)
+        WHERE ${kompulirScopeSql()}`,
       [tanggal, kategori, level]
     );
 
@@ -215,7 +216,8 @@ function mergePeriodRows(skeleton, periodRows, level, endDate) {
 async function loadSkeleton(tanggal, kategori, level) {
   const result = await query(
     `SELECT polda, polres, tabel_name, kategori
-       FROM get_daily_kompulir($1::date, $2::text, $3::text)`,
+       FROM get_daily_kompulir($1::date, $2::text, $3::text)
+      WHERE ${kompulirScopeSql()}`,
     [tanggal, kategori, level]
   );
   return result.rows;
@@ -238,8 +240,10 @@ async function loadPeriod(tanggal, kategori, level, periode, force = false) {
     ]);
     const match = (row) => !kategori || String(row.kategori).toUpperCase() === kategori.toUpperCase();
     const periodRows = rowsAll.filter(match);
-    const rows = mergePeriodRows(skeleton.filter(match), periodRows, level, span.end);
-    const previousTotal = previousRows.filter(match).reduce((sum, row) => sum + row.total_rows, 0);
+    const scope = skeleton.filter(match);
+    const rows = mergePeriodRows(scope, periodRows, level, span.end);
+    const previousMerged = mergePeriodRows(scope, previousRows.filter(match), level, span.previousEnd);
+    const previousSummary = summarize(previousMerged, level, false);
     const info = await ensureInfo();
     const aggregated = summarize(rows, level, !kategori);
     const value = {
@@ -250,7 +254,11 @@ async function loadPeriod(tanggal, kategori, level, periode, force = false) {
       }),
       comparison: {
         total: aggregated.summary.total_rows,
-        previous: previousTotal,
+        previous: previousSummary.summary.total_rows,
+        sudah: aggregated.summary.sudah,
+        previousSudah: previousSummary.summary.sudah,
+        belum: aggregated.summary.belum,
+        previousBelum: previousSummary.summary.belum,
       },
       source: {
         database: info.database,
@@ -354,7 +362,7 @@ router.get('/kompulir/sumber/detail', asyncRoute(async (req, res) => {
       detail: 'Gunakan polres atau polda.',
     });
   }
-  if (!SOURCES.some((item) => item.key === key)) {
+  if (!isVisibleCategory(key) || !SOURCES.some((item) => item.key === key)) {
     return res.status(400).json({
       error: 'Parameter kategori tidak dikenal',
       detail: 'Pilih salah satu kategori sumber.',
@@ -410,7 +418,7 @@ router.get('/kompulir', asyncRoute(async (req, res) => {
     if (!match) {
       return res.status(400).json({
         error: 'Parameter kategori tidak dikenal',
-        detail: 'Pilih ALL atau salah satu dari 19 kategori yang tersedia.',
+        detail: 'Pilih ALL atau salah satu kategori yang tersedia.',
       });
     }
     kategori = match;

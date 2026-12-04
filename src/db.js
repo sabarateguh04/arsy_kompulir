@@ -114,6 +114,38 @@ async function ensureInfo() {
   }
 }
 
+let importPool = null;
+
+function getImportPool() {
+  if (importPool) return importPool;
+  importPool = new Pool({
+    host: process.env.DB_HOST,
+    port: Number(process.env.DB_PORT || 5432),
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: 'sm_import_data',
+    max: 2,
+    connectionTimeoutMillis: 10000,
+    idleTimeoutMillis: 30000,
+    application_name: 'arsy-kompulir-import',
+    options: '-c statement_timeout=60000',
+  });
+  importPool.on('error', (err) => {
+    console.error('[db] koneksi import terputus:', err.message);
+  });
+  return importPool;
+}
+
+async function importQuery(text, params) {
+  const client = await getImportPool().connect();
+  try {
+    await client.query('SET search_path TO public');
+    return await client.query(text, params);
+  } finally {
+    client.release();
+  }
+}
+
 async function query(text, params) {
   const info = await ensureInfo();
   const client = await pool.connect();
@@ -196,4 +228,4 @@ function mapDbError(err) {
   };
 }
 
-module.exports = { pool, query, ensureInfo, mapDbError };
+module.exports = { pool, query, importQuery, ensureInfo, mapDbError };

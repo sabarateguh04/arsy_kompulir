@@ -1,6 +1,6 @@
 (function reportModule() {
   const CATEGORY_LABELS = {
-    'PANJANG JALAN': 'Panjang Jalan',
+    'PANJANG JALAN': 'Data Jalan',
     'DRIVING LICENSE': 'Driving License',
     'RAWAN TINDAK PIDANA': 'Rawan Tindak Pidana',
     'RAWAN LANGGAR': 'Rawan Langgar',
